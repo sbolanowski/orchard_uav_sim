@@ -23,6 +23,9 @@ _IMU_ACCEL_SENSOR_NAME: Final[str] = "imu_accel"
 _IMU_GYRO_SENSOR_NAME: Final[str] = "imu_gyro"
 _MUJOCO_RANGEFINDER_NO_HIT: Final[float] = 0.0
 _WRENCH_DOF_COUNT: Final[int] = 6
+_MAX_THRUST_TO_WEIGHT_RATIO: Final[float] = 2.2
+_MIN_VERTICAL_ACCEL_REF_MPS2: Final[float] = 2.5
+_MIN_COS_TILT_COMPENSATION: Final[float] = 0.55
 
 
 class MuJoCoPhysicsEngine:
@@ -77,6 +80,7 @@ class MuJoCoPhysicsEngine:
 
         self._front_renderer: mujoco.Renderer | None = None
         self._downward_renderer: mujoco.Renderer | None = None
+        self._filtered_thrust_n: float = 0.0
 
         self.reset(config.mission.default_seed)
 
@@ -91,6 +95,7 @@ class MuJoCoPhysicsEngine:
         """
         with self._state_lock:
             self._rng = np.random.default_rng(seed)
+            self._filtered_thrust_n = 0.0
             mujoco.mj_resetData(self._model, self._data)
             self._data.xfrc_applied[:] = 0.0
             mujoco.mj_forward(self._model, self._data)
@@ -108,6 +113,7 @@ class MuJoCoPhysicsEngine:
         """
         with self._state_lock:
             if estop_active:
+                self._filtered_thrust_n = 0.0
                 self._data.xfrc_applied[self._drone_body_id] = np.zeros(
                     _WRENCH_DOF_COUNT, dtype=np.float64
                 )
@@ -119,8 +125,14 @@ class MuJoCoPhysicsEngine:
             return self._read_drone_state_unlocked()
 
     def _compute_stabilized_wrench_unlocked(self, command: TeleopCommand) -> np.ndarray:
-        """Compute world-frame force and torque stabilizing the quadrotor to a velocity setpoint."""
+        """Compute underactuated quadrotor body-axis thrust and attitude torques with inertia.
+
+        Horizontal motion is physically coupled through body pitch/roll attitude: the attitude
+        controller tilts the quadrotor, and collective thrust acts strictly along the tilted
+        body `+Z` axis with first-order motor spool lag (`thrust_tau_s`) and aerodynamic drag.
+        """
         drone_cfg = self._config.simulation.drone
+        dt = self._config.simulation.timing.physics_dt_s
         state = self._read_drone_state_unlocked()
         yaw = state.pose.orientation.yaw
         roll = state.pose.orientation.roll
@@ -130,28 +142,20 @@ class MuJoCoPhysicsEngine:
         vel_w = state.twist.linear
         ang_b = state.twist.angular
 
-        max_horiz_accel = drone_cfg.gravity_mps2 * math.tan(drone_cfg.max_tilt_rad)
-        ax_des = drone_cfg.velocity_kp_xy * (desired_vel_w.x - vel_w.x) - (
-            drone_cfg.linear_damping * vel_w.x
-        )
-        ay_des = drone_cfg.velocity_kp_xy * (desired_vel_w.y - vel_w.y) - (
-            drone_cfg.linear_damping * vel_w.y
-        )
+        # Outer velocity loop: smooth desired world acceleration (allows natural glide & flare)
+        ax_des = drone_cfg.velocity_kp_xy * (desired_vel_w.x - vel_w.x)
+        ay_des = drone_cfg.velocity_kp_xy * (desired_vel_w.y - vel_w.y)
+        az_des = drone_cfg.gravity_mps2 + drone_cfg.velocity_kp_z * (desired_vel_w.z - vel_w.z)
+
+        az_ref = max(_MIN_VERTICAL_ACCEL_REF_MPS2, az_des)
+        max_horiz_accel = az_ref * math.tan(drone_cfg.max_tilt_rad)
         horiz_norm = math.hypot(ax_des, ay_des)
         if horiz_norm > max_horiz_accel and horiz_norm > 0.0:
             scale = max_horiz_accel / horiz_norm
             ax_des *= scale
             ay_des *= scale
 
-        az_des = (
-            drone_cfg.gravity_mps2
-            + drone_cfg.velocity_kp_z * (desired_vel_w.z - vel_w.z)
-            - drone_cfg.linear_damping * vel_w.z
-        )
-        fx_w = drone_cfg.mass_kg * ax_des
-        fy_w = drone_cfg.mass_kg * ay_des
-        fz_w = max(0.0, drone_cfg.mass_kg * az_des)
-
+        # Desired body tilt from horizontal acceleration rotated into yaw-aligned body frame
         cos_yaw = math.cos(yaw)
         sin_yaw = math.sin(yaw)
         ax_b = ax_des * cos_yaw + ay_des * sin_yaw
@@ -159,13 +163,36 @@ class MuJoCoPhysicsEngine:
 
         desired_pitch = max(
             -drone_cfg.max_tilt_rad,
-            min(drone_cfg.max_tilt_rad, ax_b / drone_cfg.gravity_mps2),
+            min(drone_cfg.max_tilt_rad, math.atan2(ax_b, az_ref)),
         )
         desired_roll = max(
             -drone_cfg.max_tilt_rad,
-            min(drone_cfg.max_tilt_rad, -ay_b / drone_cfg.gravity_mps2),
+            min(drone_cfg.max_tilt_rad, math.atan2(-ay_b, az_ref)),
         )
 
+        # Collective thrust magnitude with first-order ESC/motor spool inertia lag
+        rot_mat = self._data.xmat[self._drone_body_id].reshape(3, 3)
+        body_z_world = rot_mat[:, 2]
+        cos_tilt = max(_MIN_COS_TILT_COMPENSATION, float(body_z_world[2]))
+        target_thrust_n = max(0.0, drone_cfg.mass_kg * max(0.0, az_des) / cos_tilt)
+        max_thrust_n = _MAX_THRUST_TO_WEIGHT_RATIO * drone_cfg.mass_kg * drone_cfg.gravity_mps2
+        target_thrust_n = min(max_thrust_n, target_thrust_n)
+
+        alpha = min(1.0, dt / drone_cfg.thrust_tau_s)
+        self._filtered_thrust_n += alpha * (target_thrust_n - self._filtered_thrust_n)
+
+        # True underactuated thrust vector along body +Z axis + aerodynamic air drag
+        fx_w = self._filtered_thrust_n * float(body_z_world[0]) - (
+            drone_cfg.linear_damping * vel_w.x
+        )
+        fy_w = self._filtered_thrust_n * float(body_z_world[1]) - (
+            drone_cfg.linear_damping * vel_w.y
+        )
+        fz_w = self._filtered_thrust_n * float(body_z_world[2]) - (
+            drone_cfg.linear_damping * vel_w.z
+        )
+
+        # Inner attitude PD controller driving physical rotational inertia
         tau_roll_b = (
             drone_cfg.attitude_kp_rp * (desired_roll - roll)
             - drone_cfg.attitude_kd_rp * ang_b.x
@@ -179,7 +206,6 @@ class MuJoCoPhysicsEngine:
             - drone_cfg.angular_damping * ang_b.z
         )
 
-        rot_mat = self._data.xmat[self._drone_body_id].reshape(3, 3)
         tau_w = rot_mat @ np.array([tau_roll_b, tau_pitch_b, tau_yaw_b], dtype=np.float64)
 
         return np.array(
@@ -251,19 +277,29 @@ class MuJoCoPhysicsEngine:
         return RangefinderSample(distance_m=clamped, valid=valid)
 
     def _ensure_renderers_unlocked(self) -> None:
-        """Lazily construct offscreen renderers on the dedicated camera thread."""
+        """Lazily construct low-overhead offscreen renderers (no reflections/shadows/haze)."""
         if self._front_renderer is None:
             self._front_renderer = mujoco.Renderer(
                 self._model,
                 height=self._config.sensors.front_camera.height_px,
                 width=self._config.sensors.front_camera.width_px,
             )
+            self._disable_expensive_render_flags(self._front_renderer)
         if self._downward_renderer is None:
             self._downward_renderer = mujoco.Renderer(
                 self._model,
                 height=self._config.sensors.downward_camera.height_px,
                 width=self._config.sensors.downward_camera.width_px,
             )
+            self._disable_expensive_render_flags(self._downward_renderer)
+
+    @staticmethod
+    def _disable_expensive_render_flags(renderer: mujoco.Renderer) -> None:
+        """Disable reflections, shadows, and haze in the MuJoCo scene to reduce CPU usage."""
+        flags = renderer.scene.flags
+        flags[mujoco.mjtRndFlag.mjRND_SHADOW] = 0
+        flags[mujoco.mjtRndFlag.mjRND_REFLECTION] = 0
+        flags[mujoco.mjtRndFlag.mjRND_HAZE] = 0
 
     def render_camera_rgb(self, camera_id: CameraId) -> tuple[bytes, int, int]:
         """Render an RGB24 frame using a synchronized `MjData` copy without blocking physics.

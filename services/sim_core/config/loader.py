@@ -141,6 +141,9 @@ def _parse_simulation_config(raw: dict[str, Any]) -> SimulationConfig:
             max_catchup_substeps=int(
                 _require_field(timing_raw, "max_catchup_substeps", "timing")
             ),
+            downward_camera_stride=int(
+                _require_field(timing_raw, "downward_camera_stride", "timing")
+            ),
         ),
         drone=DroneConfig(
             mass_kg=float(_require_field(drone_raw, "mass_kg", "drone")),
@@ -162,6 +165,7 @@ def _parse_simulation_config(raw: dict[str, Any]) -> SimulationConfig:
             max_tilt_rad=float(_require_field(drone_raw, "max_tilt_rad", "drone")),
             linear_damping=float(_require_field(drone_raw, "linear_damping", "drone")),
             angular_damping=float(_require_field(drone_raw, "angular_damping", "drone")),
+            thrust_tau_s=float(_require_field(drone_raw, "thrust_tau_s", "drone")),
         ),
         teleop=TeleopConfig(
             max_linear_vel_xy_mps=float(

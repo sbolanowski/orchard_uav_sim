@@ -13,7 +13,7 @@ _ARM_HALF_WIDTH_M: Final[float] = 0.014
 _ARM_HALF_HEIGHT_M: Final[float] = 0.010
 _CAMERA_MARKER_RADIUS_M: Final[float] = 0.018
 _DEGREES_TO_RADIANS: Final[float] = math.pi / 180.0
-_MIN_OFFSCREEN_BUFFER_PX: Final[int] = 640
+_MIN_OFFSCREEN_BUFFER_PX: Final[int] = 768
 _FRONT_ROTOR_RGBA: Final[str] = "0.12 0.82 0.96 0.85"
 _REAR_ROTOR_RGBA: Final[str] = "0.94 0.35 0.25 0.85"
 
@@ -229,38 +229,40 @@ def build_phase0_mjcf_xml(config: AppConfig, pad_texture_path: Path) -> str:
         f'  <option timestep="{dt:.6f}" gravity="0 0 {-gravity:.4f}" integrator="RK4"/>\n\n'
         "  <visual>\n"
         '    <quality shadowsize="0" offsamples="0"/>\n'
+        '    <map haze="0"/>\n'
         f'    <global offwidth="{offwidth}" offheight="{offheight}"/>\n'
-        '    <headlight diffuse="0.72 0.74 0.72" ambient="0.38 0.40 0.42" '
-        'specular="0.12 0.12 0.12"/>\n'
-        '    <rgba haze="0.76 0.87 0.95 1"/>\n'
+        '    <headlight diffuse="0.78 0.78 0.76" ambient="0.44 0.46 0.46" '
+        'specular="0 0 0"/>\n'
         "  </visual>\n\n"
         "  <asset>\n"
-        '    <texture type="skybox" builtin="gradient" rgb1="0.32 0.58 0.88" '
-        'rgb2="0.82 0.90 0.97" width="256" height="256"/>\n'
+        '    <texture type="skybox" builtin="gradient" rgb1="0.34 0.60 0.88" '
+        'rgb2="0.80 0.89 0.96" width="64" height="64"/>\n'
         '    <texture name="ground_tex" type="2d" builtin="checker" '
-        'rgb1="0.29 0.40 0.21" rgb2="0.25 0.35 0.18" width="512" height="512"/>\n'
+        'rgb1="0.29 0.40 0.21" rgb2="0.25 0.35 0.18" width="128" height="128"/>\n'
         f'    <material name="ground_mat" texture="ground_tex" '
-        f'texrepeat="{checker_rep} {checker_rep}" reflectance="0.03"/>\n'
+        f'texrepeat="{checker_rep} {checker_rep}" reflectance="0" specular="0"/>\n'
         f'    <texture name="aruco_pad_tex" type="2d" file="{tex_posix}"/>\n'
         '    <material name="aruco_pad_mat" texture="aruco_pad_tex" '
-        'texuniform="false" texrepeat="1 1" reflectance="0.02"/>\n'
+        'texuniform="false" texrepeat="1 1" reflectance="0" specular="0"/>\n'
         '    <material name="chassis_mat" rgba="0.14 0.18 0.25 1.0" '
-        'specular="0.4" shininess="0.5"/>\n'
-        '    <material name="arm_mat" rgba="0.28 0.33 0.42 1.0"/>\n'
-        '    <material name="soil_mat" rgba="0.32 0.23 0.15 1.0" roughness="0.95"/>\n'
-        '    <material name="bark_dark_mat" rgba="0.26 0.18 0.12 1.0" roughness="0.9"/>\n'
-        '    <material name="bark_mat" rgba="0.38 0.27 0.18 1.0" roughness="0.88"/>\n'
-        '    <material name="canopy_dark_mat" rgba="0.11 0.32 0.13 1.0" roughness="0.82"/>\n'
-        '    <material name="canopy_mid_mat" rgba="0.16 0.44 0.18 1.0" roughness="0.78"/>\n'
-        '    <material name="canopy_light_mat" rgba="0.24 0.56 0.22 1.0" roughness="0.72"/>\n'
+        'reflectance="0" specular="0"/>\n'
+        '    <material name="arm_mat" rgba="0.28 0.33 0.42 1.0" reflectance="0" specular="0"/>\n'
+        '    <material name="soil_mat" rgba="0.32 0.23 0.15 1.0" reflectance="0" specular="0"/>\n'
+        '    <material name="bark_dark_mat" rgba="0.26 0.18 0.12 1.0" '
+        'reflectance="0" specular="0"/>\n'
+        '    <material name="bark_mat" rgba="0.38 0.27 0.18 1.0" reflectance="0" specular="0"/>\n'
+        '    <material name="canopy_dark_mat" rgba="0.11 0.32 0.13 1.0" '
+        'reflectance="0" specular="0"/>\n'
+        '    <material name="canopy_mid_mat" rgba="0.16 0.44 0.18 1.0" '
+        'reflectance="0" specular="0"/>\n'
+        '    <material name="canopy_light_mat" rgba="0.24 0.56 0.22 1.0" '
+        'reflectance="0" specular="0"/>\n'
         '    <material name="lemon_mat" rgba="0.98 0.86 0.12 1.0" '
-        'specular="0.45" shininess="0.6"/>\n'
+        'reflectance="0" specular="0"/>\n'
         "  </asset>\n\n"
         "  <worldbody>\n"
         '    <light name="sun_light" directional="true" pos="6 5 14" dir="-0.35 -0.25 -1" '
-        'diffuse="0.95 0.92 0.84" specular="0.25 0.25 0.20"/>\n'
-        '    <light name="fill_light" directional="true" pos="-8 -6 10" dir="0.4 0.3 -0.8" '
-        'diffuse="0.28 0.34 0.42" specular="0.0 0.0 0.0"/>\n'
+        'diffuse="0.88 0.86 0.80" specular="0 0 0" castshadow="false"/>\n'
         f'    <geom name="ground" type="plane" pos="0 0 0" '
         f'size="{ground_half:.2f} {ground_half:.2f} 0.1" material="ground_mat"/>\n\n'
         f'    <body name="landing_pad" pos="{pad_cx:.4f} {pad_cy:.4f} {pad_cz:.4f}">\n'
@@ -269,7 +271,7 @@ def build_phase0_mjcf_xml(config: AppConfig, pad_texture_path: Path) -> str:
         f"{trees_xml}\n\n"
         f'    <body name="drone" pos="{spawn_x:.4f} {spawn_y:.4f} {spawn_z:.4f}">\n'
         '      <freejoint name="drone_freejoint"/>\n'
-        f'      <inertial pos="0 0 0" mass="{drone_mass:.4f}" diaginertia="0.018 0.018 0.032"/>\n'
+        f'      <inertial pos="0 0 0" mass="{drone_mass:.4f}" diaginertia="0.024 0.024 0.042"/>\n'
         f'      <geom name="chassis" type="box" size="{hx:.4f} {hy:.4f} {hz:.4f}" '
         'material="chassis_mat"/>\n'
         f'      <geom name="nose_indicator" type="sphere" pos="{hx + 0.015:.4f} 0 0" '

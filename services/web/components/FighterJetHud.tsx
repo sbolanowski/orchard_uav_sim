@@ -392,6 +392,14 @@ export function FighterJetHud({
           <span>
             WS-CMD: {wsTeleopConnected ? (latencyMs !== null ? `${latencyMs}ms` : "LIVE") : "REST"}
           </span>
+          {cameras && (
+            <>
+              <span className="text-slate-400">|</span>
+              <span className="text-sky-300">
+                {cameras.front.width_px}x{cameras.front.height_px}
+              </span>
+            </>
+          )}
         </div>
         {telemetry && (
           <div className="rounded bg-slate-950/65 px-2 py-0.5 text-[10px] text-emerald-200/90">

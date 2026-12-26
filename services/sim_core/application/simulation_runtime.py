@@ -106,6 +106,7 @@ class SimulationRuntime:
 
         self._latest_telemetry: TelemetrySnapshot | None = None
         self._latest_cameras: CameraBundle | None = None
+        self._cached_downward_frame: CameraFrame | None = None
         self._last_saved_summary: EpisodeSummary | None = None
 
         if config.mission.auto_record:
@@ -564,12 +565,31 @@ class SimulationRuntime:
         )
 
     def _capture_cameras_internal(self, sim_time_s: float) -> CameraBundle:
-        """Render both onboard cameras, detect ArUco markers, and update the mailbox."""
+        """Render front camera every tick and downward ArUco camera at configured stride."""
         front_rgb, fw, fh = self._physics.render_camera_rgb(CameraId.FRONT)
         front_jpeg = self._detector.encode_jpeg(front_rgb, fw, fh)
 
-        down_rgb, dw, dh = self._physics.render_camera_rgb(CameraId.DOWNWARD)
-        detections, down_jpeg = self._detector.detect_and_annotate_jpeg(down_rgb, dw, dh)
+        stride = self._config.simulation.timing.downward_camera_stride
+        should_render_down = (
+            self._cached_downward_frame is None or self._camera_seq % stride == 0
+        )
+
+        if should_render_down:
+            down_rgb, dw, dh = self._physics.render_camera_rgb(CameraId.DOWNWARD)
+            detections, down_jpeg = self._detector.detect_and_annotate_jpeg(down_rgb, dw, dh)
+            down_frame = CameraFrame(
+                camera_id=CameraId.DOWNWARD,
+                width_px=dw,
+                height_px=dh,
+                jpeg_bytes=down_jpeg,
+                sim_time_s=sim_time_s,
+            )
+            self._cached_downward_frame = down_frame
+        else:
+            assert self._cached_downward_frame is not None
+            down_frame = self._cached_downward_frame
+            with self._mailbox_lock:
+                detections = self._latest_aruco
 
         self._camera_seq += 1
         with self._control_lock:
@@ -586,13 +606,7 @@ class SimulationRuntime:
                 jpeg_bytes=front_jpeg,
                 sim_time_s=sim_time_s,
             ),
-            downward=CameraFrame(
-                camera_id=CameraId.DOWNWARD,
-                width_px=dw,
-                height_px=dh,
-                jpeg_bytes=down_jpeg,
-                sim_time_s=sim_time_s,
-            ),
+            downward=down_frame,
             aruco_detections=detections,
         )
         with self._mailbox_lock:

@@ -3,8 +3,8 @@
 cameras:
   front:
     name: "front_cam"
-    width_px: 400
-    height_px: 250
+    width_px: 720
+    height_px: 450
     fovy_deg: 68.0
     mount_position_m: [0.11, 0.0, 0.01]
     pitch_down_deg: 10.0

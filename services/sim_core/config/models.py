@@ -36,6 +36,7 @@ class TimingConfig:
     autonomy_budget_s: float
     teleop_deadman_timeout_s: float
     max_catchup_substeps: int = 4
+    downward_camera_stride: int = 2
 
     def __post_init__(self) -> None:
         """Validate timing invariants."""
@@ -51,6 +52,8 @@ class TimingConfig:
             raise ConfigurationError("timing.teleop_deadman_timeout_s must be positive.")
         if self.max_catchup_substeps < 1:
             raise ConfigurationError("timing.max_catchup_substeps must be at least 1.")
+        if self.downward_camera_stride < 1:
+            raise ConfigurationError("timing.downward_camera_stride must be at least 1.")
 
 
 @dataclass(frozen=True)
@@ -90,6 +93,7 @@ class DroneConfig:
     max_tilt_rad: float
     linear_damping: float
     angular_damping: float
+    thrust_tau_s: float = 0.14
 
     def __post_init__(self) -> None:
         """Validate quadrotor physical invariants."""
@@ -107,6 +111,8 @@ class DroneConfig:
             raise ConfigurationError("drone.gravity_mps2 must be positive.")
         if self.max_tilt_rad <= 0.0:
             raise ConfigurationError("drone.max_tilt_rad must be positive.")
+        if self.thrust_tau_s <= 0.0:
+            raise ConfigurationError("drone.thrust_tau_s must be positive.")
 
 
 @dataclass(frozen=True)

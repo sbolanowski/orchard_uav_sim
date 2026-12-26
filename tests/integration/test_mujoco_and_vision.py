@@ -85,3 +85,37 @@ def test_mujoco_estop_cuts_thrust_and_descends(tmp_path: Path) -> None:
         assert after_estop_z < peak_z - 0.3
     finally:
         engine.close()
+
+
+def test_mujoco_quadrotor_exhibits_real_inertia_and_tilt_coupling(tmp_path: Path) -> None:
+    """Underactuated thrust pitches nose-down to accelerate and glides smoothly on release."""
+    config = load_app_config()
+    engine = MuJoCoPhysicsEngine(config=config, artifacts_dir=tmp_path)
+    dt = config.simulation.timing.physics_dt_s
+    try:
+        # Climb to safe hover altitude first
+        for _ in range(round(1.5 / dt)):
+            engine.step(TeleopCommand(vz_mps=1.2), estop_active=False)
+
+        # Command forward flight: drone must pitch nose-down (> 0) and build forward momentum
+        max_pitch_rad = 0.0
+        for _ in range(round(1.0 / dt)):
+            state = engine.step(TeleopCommand(vx_mps=2.5), estop_active=False)
+            max_pitch_rad = max(max_pitch_rad, state.pose.orientation.pitch)
+
+        cruise_state = engine.read_drone_state()
+        assert max_pitch_rad > 0.08, f"Expected noticeable forward pitch tilt, got {max_pitch_rad}"
+        assert cruise_state.twist.linear.x > 1.2
+
+        # Release stick to zero: drone must glide forward with momentum rather than stop on rails
+        release_x = cruise_state.pose.position.x
+        min_brake_pitch_rad = cruise_state.pose.orientation.pitch
+        for _ in range(round(0.35 / dt)):
+            state = engine.step(TeleopCommand.zero(), estop_active=False)
+            min_brake_pitch_rad = min(min_brake_pitch_rad, state.pose.orientation.pitch)
+
+        glided_state = engine.read_drone_state()
+        assert glided_state.pose.position.x > release_x + 0.25, "Expected physical momentum glide"
+        assert min_brake_pitch_rad < 0.0, "Expected nose-up braking flare when decelerating"
+    finally:
+        engine.close()

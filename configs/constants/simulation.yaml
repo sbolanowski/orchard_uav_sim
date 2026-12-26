@@ -6,30 +6,32 @@ schema_version: "1.0.0"
 timing:
   physics_dt_s: 0.005
   telemetry_rate_hz: 30.0
-  camera_rate_hz: 15.0
+  camera_rate_hz: 12.0
+  downward_camera_stride: 2
   autonomy_budget_s: 60.0
   teleop_deadman_timeout_s: 0.5
   max_catchup_substeps: 4
 
 drone:
-  mass_kg: 1.25
+  mass_kg: 1.35
   arm_length_m: 0.22
   body_half_size_m: [0.10, 0.10, 0.04]
   rotor_radius_m: 0.09
   rotor_height_m: 0.012
   spawn_position_m: [0.0, 0.0, 0.12]
   gravity_mps2: 9.81
-  velocity_kp_xy: 9.0
-  velocity_kp_z: 18.0
-  attitude_kp_rp: 7.5
-  attitude_kd_rp: 1.6
-  yaw_rate_kp: 4.0
-  max_tilt_rad: 0.38
-  linear_damping: 0.45
-  angular_damping: 0.20
+  velocity_kp_xy: 2.2
+  velocity_kp_z: 4.5
+  attitude_kp_rp: 3.8
+  attitude_kd_rp: 0.85
+  yaw_rate_kp: 1.6
+  max_tilt_rad: 0.42
+  linear_damping: 0.55
+  angular_damping: 0.28
+  thrust_tau_s: 0.14
 
 teleop:
-  max_linear_vel_xy_mps: 3.5
+  max_linear_vel_xy_mps: 3.8
   max_linear_vel_z_mps: 2.2
   max_yaw_rate_radps: 2.0
   default_speed_scale: 0.75
@@ -47,5 +49,5 @@ geofence:
 
 transport:
   ws_client_queue_size: 2
-  jpeg_quality: 72
+  jpeg_quality: 86
   max_replay_points_per_request: 10000
