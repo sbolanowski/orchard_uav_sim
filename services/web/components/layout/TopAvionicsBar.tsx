@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { MasterCautionButton } from "@/components/controls/MasterCautionButton";
 import { setMotorsArmed } from "@/lib/apiClient";
 import type { PublicConfig, TelemetryFrame } from "@/lib/contracts";
 
@@ -128,20 +129,35 @@ export function TopAvionicsBar({
         </div>
 
         {!isReplayOnly && !isReplayScreen && (
-          <button
-            type="button"
-            onClick={() => void setMotorsArmed(!motorsArmed).catch(() => undefined)}
-            disabled={
-              !motorsArmed && ((liveTelemetry?.safety.estop_active ?? false) || batRem <= 0)
-            }
-            className={`rounded-md px-2.5 py-1 text-[9.5px] font-extrabold uppercase tracking-wider transition disabled:opacity-35 ${
-              motorsArmed
-                ? "border border-amber-400/70 bg-black text-amber-300 hover:bg-amber-400/15"
-                : "bg-emerald-300 text-black hover:bg-emerald-200"
-            }`}
-          >
-            {motorsArmed ? "DISARM" : "ARM MOTORS"}
-          </button>
+          <div className="flex items-center gap-1.5">
+            <div
+              className="rounded-md p-[2px]"
+              style={{
+                backgroundImage:
+                  "repeating-linear-gradient(-45deg, rgba(110,231,183,0.9) 0px, rgba(110,231,183,0.9) 4px, #050807 4px, #050807 8px)",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => void setMotorsArmed(!motorsArmed).catch(() => undefined)}
+                disabled={
+                  !motorsArmed && ((liveTelemetry?.safety.estop_active ?? false) || batRem <= 0)
+                }
+                className={`rounded-[4px] px-2.5 py-1 text-[9.5px] font-extrabold uppercase tracking-wider transition disabled:opacity-35 ${
+                  motorsArmed
+                    ? "bg-emerald-400 text-black shadow-[0_0_12px_rgba(110,231,183,0.55)] hover:bg-emerald-300"
+                    : "bg-black text-emerald-300 hover:bg-emerald-300/15"
+                }`}
+              >
+                {motorsArmed ? "ARMED" : "ARM MOTORS"}
+              </button>
+            </div>
+            <MasterCautionButton
+              active={battery?.low_warning ?? false}
+              socPct={batPct}
+              compact
+            />
+          </div>
         )}
       </div>
 

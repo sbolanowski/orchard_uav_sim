@@ -315,7 +315,7 @@ export function replayRowToTelemetryFrame(
       voltage_v: row.battery_voltage_v ?? 11.8,
       current_a: row.battery_current_a ?? 0,
       remaining_s: row.budget_remaining_s,
-      low_warning: (row.battery_soc_pct ?? 100) <= 25,
+      low_warning: (row.battery_soc_pct ?? 100) <= 20,
       critical: (row.battery_soc_pct ?? 100) <= 12,
     },
     aruco_markers: markerIds.map((id) => ({

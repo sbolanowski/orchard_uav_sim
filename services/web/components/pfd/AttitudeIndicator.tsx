@@ -48,25 +48,18 @@ export function AttitudeIndicator({
           />
         </clipPath>
 
-        {/* User-specified sky gradient: linear-gradient(98.7deg, #06eef3 10.6%, #227ed1 72.2%, #232c33 122.5%) */}
-        <linearGradient id="pfd-sky-grad" x1="0%" y1="0%" x2="99%" y2="15%">
-          <stop offset="10.6%" stopColor="rgba(6, 238, 243, 1)" />
-          <stop offset="72.2%" stopColor="rgba(34, 126, 209, 1)" />
-          <stop offset="100%" stopColor="rgba(35, 44, 51, 1)" />
+        {/* Vertical sky gradient: dark at top -> bright cyan at horizon (bottom) */}
+        <linearGradient id="pfd-sky-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="rgba(35, 44, 51, 1)" />
+          <stop offset="42%" stopColor="rgba(34, 126, 209, 1)" />
+          <stop offset="100%" stopColor="rgba(6, 238, 243, 1)" />
         </linearGradient>
 
-        {/* User-specified ground gradient: radial-gradient at 9.8% 19.4%, #df4b4b 11.6% -> #140c0c 90.5% */}
-        <radialGradient
-          id="pfd-ground-grad"
-          cx="9.8%"
-          cy="19.4%"
-          r="105%"
-          fx="9.8%"
-          fy="19.4%"
-        >
-          <stop offset="11.6%" stopColor="rgba(223, 75, 75, 1)" />
-          <stop offset="90.5%" stopColor="rgba(20, 12, 12, 1)" />
-        </radialGradient>
+        {/* Vertical ground gradient: bright at horizon (top) -> dark at bottom */}
+        <linearGradient id="pfd-ground-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="rgba(223, 75, 75, 1)" />
+          <stop offset="85%" stopColor="rgba(20, 12, 12, 1)" />
+        </linearGradient>
       </defs>
 
       {/* Clipped Attitude Sphere */}

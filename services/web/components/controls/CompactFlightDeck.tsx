@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { MasterCautionButton } from "@/components/controls/MasterCautionButton";
 import { resetEpisode, setMotorsArmed, setRecordingState } from "@/lib/apiClient";
 import type { PublicConfig, TelemetryFrame, TeleopCommandPayload } from "@/lib/contracts";
 import type { TeleopControlState } from "@/lib/hooks/useTeleopControl";
@@ -34,6 +35,8 @@ export function CompactFlightDeck({
 
   const motorsArmed = telemetry?.safety.motors_armed ?? false;
   const estopActive = telemetry?.safety.estop_active ?? false;
+  const batterySoc = telemetry?.battery.soc_pct ?? 100;
+  const batteryLowCaution = telemetry?.battery.low_warning ?? false;
   const batteryDepleted = (telemetry?.battery.remaining_s ?? 60) <= 0;
   const isRecording = telemetry?.recording ?? false;
   const flightLocked = disabled || !motorsArmed || estopActive || batteryDepleted;
@@ -88,25 +91,51 @@ export function CompactFlightDeck({
 
   return (
     <section className="flex flex-1 flex-col justify-between gap-2 rounded-xl border border-emerald-300/25 bg-cockpit-panel p-2.5">
-      {/* Primary Motor Arm/Disarm Bar */}
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          disabled={disabled || busy === "arm" || (!motorsArmed && (estopActive || batteryDepleted))}
-          onClick={() => void handleToggleArm()}
-          className={`flex-1 rounded-lg py-2 font-mono text-xs font-extrabold uppercase tracking-wider transition disabled:opacity-35 ${
-            motorsArmed
-              ? "border border-amber-400/70 bg-black text-amber-300 hover:bg-amber-400/10"
-              : "bg-emerald-300 text-black shadow-[0_0_14px_rgba(110,231,183,0.35)] hover:bg-emerald-200"
-          }`}
+      {/* Primary Fighter-Jet Zebra ARM Switch + Master Caution BATT Annunciator */}
+      <div className="flex items-stretch gap-2">
+        {/* Green/Black Zebra-Striped Fighter-Jet Guard Frame */}
+        <div
+          className="flex-1 rounded-lg p-[3px]"
+          style={{
+            backgroundImage:
+              "repeating-linear-gradient(-45deg, rgba(110,231,183,0.92) 0px, rgba(110,231,183,0.92) 6px, #050807 6px, #050807 12px)",
+          }}
         >
-          {motorsArmed ? "■ DISARM MOTORS" : "▶ ARM MOTORS (START)"}
-        </button>
+          <button
+            type="button"
+            disabled={
+              disabled || busy === "arm" || (!motorsArmed && (estopActive || batteryDepleted))
+            }
+            onClick={() => void handleToggleArm()}
+            className={`flex h-full w-full flex-col items-center justify-center rounded-[5px] border px-2 py-1.5 text-center transition disabled:opacity-40 ${
+              motorsArmed
+                ? "border-emerald-200 bg-emerald-400 text-black shadow-[inset_0_0_12px_rgba(255,255,255,0.35),0_0_16px_rgba(110,231,183,0.55)] hover:bg-emerald-300"
+                : "border-emerald-300/40 bg-[#050807] text-emerald-300 hover:bg-emerald-300/15"
+            }`}
+          >
+            <span className="text-[11px] font-extrabold uppercase tracking-widest">
+              {motorsArmed ? "● MOTORS ARMED" : "○ ARM MOTORS"}
+            </span>
+            <span
+              className={`text-[8px] font-bold tracking-wider ${
+                motorsArmed ? "text-black/75" : "text-emerald-300/55"
+              }`}
+            >
+              {motorsArmed ? "CLICK TO DISARM" : "SAFE / DISARMED"}
+            </span>
+          </button>
+        </div>
 
-        <div className="flex items-center gap-1.5">
-          <span className="font-mono text-[10px] text-emerald-300/70">
-            SPD {Math.round(teleop.speedScale * 100)}%
-          </span>
+        {/* Aviation Master Caution (BATT <= 20%) */}
+        <MasterCautionButton active={batteryLowCaution} socPct={batterySoc} />
+      </div>
+
+      {/* Speed Scale Strip */}
+      <div className="flex items-center justify-between gap-2 rounded border border-emerald-300/15 bg-black px-2 py-1">
+        <span className="text-[9.5px] font-bold tracking-wider text-emerald-300/75">
+          THROTTLE SCALE
+        </span>
+        <div className="flex items-center gap-2">
           <input
             type="range"
             min={config?.teleop.min_speed_scale ?? 0.15}
@@ -115,8 +144,11 @@ export function CompactFlightDeck({
             value={teleop.speedScale}
             disabled={flightLocked}
             onChange={(e) => teleop.setSpeedScale(Number(e.target.value))}
-            className="w-16 accent-emerald-300"
+            className="w-28 accent-emerald-300"
           />
+          <span className="w-9 text-right text-[10px] font-bold text-emerald-300">
+            {Math.round(teleop.speedScale * 100)}%
+          </span>
         </div>
       </div>
 
