@@ -4,6 +4,10 @@ const config: Config = {
   content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}", "./lib/**/*.{ts,tsx}"],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ["var(--font-orbitron)", "ui-monospace", "monospace"],
+        mono: ["var(--font-orbitron)", "ui-monospace", "monospace"],
+      },
       colors: {
         cockpit: {
           bg: "#000000",

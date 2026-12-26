@@ -10,7 +10,13 @@ html,
 body {
   background-color: #000000;
   color: rgb(110 231 183 / 1);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-family: var(--font-orbitron), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+svg text {
+  font-family: var(--font-orbitron), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 ::selection {

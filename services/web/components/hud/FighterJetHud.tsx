@@ -1,6 +1,6 @@
 "use client";
 
-import { ArUcoCameraView } from "@/components/ArUcoCameraView";
+import { ArUcoCameraView } from "@/components/cameras/ArUcoCameraView";
 import { FULL_CIRCLE_DEG, HUD_CONSTANTS, RAD_TO_DEG } from "@/lib/constants";
 import type { CameraBundle, TelemetryFrame } from "@/lib/contracts";
 

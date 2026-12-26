@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { resetEpisode, setMotorsArmed, setRecordingState } from "@/lib/apiClient";
 import type { PublicConfig, TelemetryFrame, TeleopCommandPayload } from "@/lib/contracts";
-import type { TeleopControlState } from "@/lib/useTeleopControl";
+import type { TeleopControlState } from "@/lib/hooks/useTeleopControl";
 
 interface CompactFlightDeckProps {
   config: PublicConfig | null;
