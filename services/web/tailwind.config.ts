@@ -5,8 +5,8 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ["var(--font-orbitron)", "ui-monospace", "monospace"],
-        mono: ["var(--font-orbitron)", "ui-monospace", "monospace"],
+        sans: ['"Orbitron Variable"', "ui-monospace", "monospace"],
+        mono: ['"Orbitron Variable"', "ui-monospace", "monospace"],
       },
       colors: {
         cockpit: {
