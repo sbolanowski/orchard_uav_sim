@@ -1,0 +1,313 @@
+"""Unit tests for application use cases (TeleopSafetyController and SimulationRuntime)."""
+
+from __future__ import annotations
+
+import ast
+import math
+from pathlib import Path
+
+import pytest
+
+from sim_core.application import ReplayService, SimulationRuntime, TeleopSafetyController
+from sim_core.config import load_app_config
+from sim_core.domain import (
+    ArUcoDetection,
+    AuditEvent,
+    CameraId,
+    DroneState,
+    EpisodeMetadata,
+    EpisodeSummary,
+    EulerAngles,
+    FlightMode,
+    ImuSample,
+    Pose3D,
+    RangefinderSample,
+    TelemetrySnapshot,
+    TeleopCommand,
+    Twist3D,
+    Vector3,
+)
+
+FORBIDDEN_APP_IMPORTS = frozenset({"mujoco", "cv2", "fastapi", "pyarrow", "uvicorn"})
+
+
+class FakePhysicsEngine:
+    """Deterministic in-memory fake implementing `PhysicsEnginePort`."""
+
+    def __init__(self) -> None:
+        self._time = 0.0
+        self._pos = Vector3(0.0, 0.0, 0.12)
+        self._vel = Vector3(0.0, 0.0, 0.0)
+        self.closed = False
+
+    def reset(self, seed: int) -> DroneState:
+        """Reset fake state."""
+        _ = seed
+        self._time = 0.0
+        self._pos = Vector3(0.0, 0.0, 0.12)
+        self._vel = Vector3(0.0, 0.0, 0.0)
+        return self.read_drone_state()
+
+    def step(self, command: TeleopCommand, estop_active: bool) -> DroneState:
+        """Integrate simple kinematics for fast deterministic tests."""
+        dt = 0.05
+        self._time += dt
+        if estop_active:
+            self._vel = Vector3(0.0, 0.0, -1.0)
+        else:
+            self._vel = Vector3(command.vx_mps, command.vy_mps, command.vz_mps)
+        self._pos = Vector3(
+            x=self._pos.x + self._vel.x * dt,
+            y=self._pos.y + self._vel.y * dt,
+            z=max(0.05, self._pos.z + self._vel.z * dt),
+        )
+        return self.read_drone_state()
+
+    def read_drone_state(self) -> DroneState:
+        """Return current fake state."""
+        return DroneState(
+            sim_time_s=self._time,
+            pose=Pose3D(position=self._pos, orientation=EulerAngles(0.0, 0.0, 0.0)),
+            twist=Twist3D(linear=self._vel, angular=Vector3(0.0, 0.0, 0.0)),
+        )
+
+    def read_imu(self) -> ImuSample:
+        """Return nominal hover IMU."""
+        return ImuSample(
+            linear_acceleration=Vector3(0.0, 0.0, 9.81),
+            angular_velocity=Vector3(0.0, 0.0, 0.0),
+        )
+
+    def read_rangefinder(self) -> RangefinderSample:
+        """Return altitude as rangefinder reading."""
+        return RangefinderSample(distance_m=self._pos.z, valid=True)
+
+    def render_camera_rgb(self, camera_id: CameraId) -> tuple[bytes, int, int]:
+        """Return tiny synthetic RGB payload."""
+        _ = camera_id
+        return (b"\x00" * (32 * 32 * 3), 32, 32)
+
+    def close(self) -> None:
+        """Mark closed."""
+        self.closed = True
+
+
+class FakeArUcoDetector:
+    """In-memory fake implementing `ArUcoDetectorPort`."""
+
+    def encode_jpeg(self, rgb_bytes: bytes, width_px: int, height_px: int) -> bytes:
+        """Return deterministic mock JPEG bytes."""
+        _ = (rgb_bytes, width_px, height_px)
+        return b"\xff\xd8FAKE_FRONT\xff\xd9"
+
+    def detect_and_annotate_jpeg(
+        self, rgb_bytes: bytes, width_px: int, height_px: int
+    ) -> tuple[tuple[ArUcoDetection, ...], bytes]:
+        """Return one synthetic marker detection and mock JPEG."""
+        _ = (rgb_bytes, width_px, height_px)
+        det = ArUcoDetection(
+            marker_id=0,
+            center_px=(16.0, 16.0),
+            corners_px=((8.0, 8.0), (24.0, 8.0), (24.0, 24.0), (8.0, 24.0)),
+        )
+        return ((det,), b"\xff\xd8FAKE_DOWN\xff\xd9")
+
+
+class FakeEpisodeStore:
+    """In-memory fake implementing `EpisodeRecorderPort` and `EpisodeReaderPort`."""
+
+    def __init__(self) -> None:
+        self._recording = False
+        self._meta: EpisodeMetadata | None = None
+        self.samples: list[TelemetrySnapshot] = []
+        self.events: list[AuditEvent] = []
+        self.saved: list[EpisodeSummary] = []
+
+    @property
+    def is_recording(self) -> bool:
+        """Return active recording state."""
+        return self._recording
+
+    def start_episode(self, metadata: EpisodeMetadata) -> None:
+        """Start recording."""
+        self._meta = metadata
+        self._recording = True
+        self.samples = []
+        self.events = []
+
+    def record_sample(self, snapshot: TelemetrySnapshot) -> None:
+        """Record snapshot."""
+        if self._recording:
+            self.samples.append(snapshot)
+
+    def record_event(self, event: AuditEvent) -> None:
+        """Record audit event."""
+        if self._recording:
+            self.events.append(event)
+
+    def finalize_episode(self) -> EpisodeSummary:
+        """Finalize and save summary."""
+        assert self._meta is not None
+        summary = EpisodeSummary(
+            metadata=self._meta,
+            duration_s=self.samples[-1].sim_time_s if self.samples else 0.0,
+            sample_count=len(self.samples),
+            event_count=len(self.events),
+            max_altitude_m=max((s.drone.pose.position.z for s in self.samples), default=0.0),
+            estop_triggered=any(s.safety.estop_active for s in self.samples),
+            aruco_frames_with_lock=sum(1 for s in self.samples if s.aruco_detections),
+        )
+        self.saved.append(summary)
+        self._recording = False
+        return summary
+
+    def list_episodes(self) -> list[EpisodeSummary]:
+        """Return saved summaries."""
+        return list(self.saved)
+
+    def load_episode(
+        self, run_id: str, max_points: int
+    ) -> tuple[EpisodeSummary, list[dict[str, object]], list[AuditEvent]]:
+        """Load matching saved episode."""
+        _ = max_points
+        for summary in self.saved:
+            if summary.metadata.run_id == run_id:
+                return (summary, [], list(self.events))
+        raise KeyError(run_id)
+
+
+def _state_at(
+    x: float, y: float, z: float, yaw: float = 0.0, sim_time_s: float = 1.0
+) -> DroneState:
+    """Create a DroneState fixture at the specified coordinates."""
+    return DroneState(
+        sim_time_s=sim_time_s,
+        pose=Pose3D(position=Vector3(x, y, z), orientation=EulerAngles(0.0, 0.0, yaw)),
+        twist=Twist3D(linear=Vector3(0.0, 0.0, 0.0), angular=Vector3(0.0, 0.0, 0.0)),
+    )
+
+
+def test_safety_controller_saturates_velocities_and_enforces_deadman() -> None:
+    """Overspeed teleop commands are clamped and stale commands fall back to zero."""
+    config = load_app_config()
+    ctrl = TeleopSafetyController(
+        teleop_config=config.simulation.teleop,
+        geofence_config=config.simulation.geofence,
+        timing_config=config.simulation.timing,
+    )
+    state = _state_at(0.0, 0.0, 1.5)
+
+    safe_cmd, status, mode = ctrl.evaluate(
+        requested=TeleopCommand(vx_mps=99.0, vy_mps=-50.0, vz_mps=20.0, yaw_rate_radps=10.0),
+        state=state,
+        now_monotonic_s=10.1,
+        last_command_monotonic_s=10.0,
+        estop_active=False,
+    )
+    assert safe_cmd.vx_mps == pytest.approx(config.simulation.teleop.max_linear_vel_xy_mps)
+    assert safe_cmd.vy_mps == pytest.approx(-config.simulation.teleop.max_linear_vel_xy_mps)
+    assert safe_cmd.vz_mps == pytest.approx(config.simulation.teleop.max_linear_vel_z_mps)
+    assert safe_cmd.yaw_rate_radps == pytest.approx(config.simulation.teleop.max_yaw_rate_radps)
+    assert not status.deadman_expired
+    assert mode is FlightMode.TELEOP
+
+    # Dead-man timeout expired
+    expired_cmd, expired_status, _ = ctrl.evaluate(
+        requested=TeleopCommand(vx_mps=1.0),
+        state=state,
+        now_monotonic_s=15.0,
+        last_command_monotonic_s=10.0,
+        estop_active=False,
+    )
+    assert expired_cmd == TeleopCommand.zero()
+    assert expired_status.deadman_expired
+
+
+def test_safety_controller_enforces_geofence_and_estop() -> None:
+    """Outward velocity at the geofence boundary is zeroed; E-Stop latches mode ESTOP."""
+    config = load_app_config()
+    ctrl = TeleopSafetyController(
+        teleop_config=config.simulation.teleop,
+        geofence_config=config.simulation.geofence,
+        timing_config=config.simulation.timing,
+    )
+    near_max_x = config.simulation.geofence.max_x_m - 0.1
+    state = _state_at(near_max_x, 0.0, 1.5, yaw=0.0)
+
+    safe_cmd, status, _ = ctrl.evaluate(
+        requested=TeleopCommand(vx_mps=1.5, vy_mps=0.5, vz_mps=0.0),
+        state=state,
+        now_monotonic_s=5.0,
+        last_command_monotonic_s=4.9,
+        estop_active=False,
+    )
+    assert status.geofence_clamped
+    assert safe_cmd.vx_mps == pytest.approx(0.0, abs=1e-6)
+    assert safe_cmd.vy_mps == pytest.approx(0.5, abs=1e-6)
+
+    # Rotated drone facing +Y pushing into +Y boundary
+    near_max_y = config.simulation.geofence.max_y_m - 0.1
+    state_yawed = _state_at(0.0, near_max_y, 1.5, yaw=math.pi / 2.0)
+    clamped_y, status_y, _ = ctrl.evaluate(
+        requested=TeleopCommand(vx_mps=1.0),
+        state=state_yawed,
+        now_monotonic_s=5.0,
+        last_command_monotonic_s=4.9,
+        estop_active=False,
+    )
+    assert status_y.geofence_clamped
+    assert clamped_y.vx_mps == pytest.approx(0.0, abs=1e-6)
+
+    # E-Stop overrides everything
+    estop_cmd, estop_status, estop_mode = ctrl.evaluate(
+        requested=TeleopCommand(vx_mps=1.0, vz_mps=1.0),
+        state=state,
+        now_monotonic_s=5.0,
+        last_command_monotonic_s=4.9,
+        estop_active=True,
+    )
+    assert estop_cmd == TeleopCommand.zero()
+    assert estop_status.estop_active
+    assert estop_mode is FlightMode.ESTOP
+
+
+def test_simulation_runtime_sync_step_and_recording_lifecycle() -> None:
+    """SimulationRuntime steps physics, records episodes, and replays via ReplayService."""
+    config = load_app_config()
+    physics = FakePhysicsEngine()
+    detector = FakeArUcoDetector()
+    store = FakeEpisodeStore()
+
+    runtime = SimulationRuntime(config=config, physics=physics, detector=detector, recorder=store)
+    runtime.set_recording(True)
+    runtime.set_teleop(TeleopCommand(vz_mps=1.0))
+
+    now = 100.0
+    runtime._last_cmd_monotonic = now  # deterministic sync test timestamp
+    for idx in range(5):
+        snap = runtime.step_once_sync(now_monotonic_s=now + idx * 0.05)
+        assert snap.recording
+
+    runtime.set_recording(False)
+    runtime.step_once_sync(now_monotonic_s=now + 0.3)
+
+    assert len(store.saved) == 1
+    saved = store.saved[0]
+    assert saved.sample_count == 5
+
+    replay_svc = ReplayService(reader=store, max_points_limit=100)
+    assert len(replay_svc.list_episodes()) == 1
+
+
+def test_application_layer_has_zero_framework_imports() -> None:
+    """Clean Architecture check: application layer never imports MuJoCo, OpenCV, or FastAPI."""
+    app_dir = Path(__file__).resolve().parents[2] / "services" / "sim_core" / "application"
+    for py_file in app_dir.glob("*.py"):
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    assert alias.name.split(".")[0] not in FORBIDDEN_APP_IMPORTS
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                assert node.module.split(".")[0] not in FORBIDDEN_APP_IMPORTS
+                assert not node.module.startswith("sim_core.infrastructure")

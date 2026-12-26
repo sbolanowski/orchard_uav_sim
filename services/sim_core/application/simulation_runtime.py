@@ -1,0 +1,506 @@
+"""Decoupled fixed-timestep simulation runtime with latest-snapshot mailboxes."""
+
+from __future__ import annotations
+
+import threading
+import time
+from datetime import UTC, datetime
+
+from sim_core.application.teleop_safety import TeleopSafetyController
+from sim_core.config.constants import MILLISECONDS_PER_SECOND
+from sim_core.config.models import AppConfig
+from sim_core.domain.entities import (
+    AuditEvent,
+    CameraBundle,
+    CameraFrame,
+    EpisodeMetadata,
+    EpisodeSummary,
+    TelemetrySnapshot,
+)
+from sim_core.domain.enums import CameraId, EventType
+from sim_core.domain.ports import (
+    ArUcoDetectorPort,
+    EpisodeRecorderPort,
+    PhysicsEnginePort,
+)
+from sim_core.domain.value_objects import ArUcoDetection, TeleopCommand
+
+
+def _utc_now_iso() -> str:
+    """Return current UTC time formatted as compact ISO-8601 string."""
+    return datetime.now(tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _generate_run_id(mission_name: str, seed: int) -> str:
+    """Create a sortable, URL-safe unique episode run identifier."""
+    stamp = datetime.now(tz=UTC).strftime("%Y%m%d_%H%M%S_%f")
+    return f"{mission_name}_s{seed}_{stamp}"
+
+
+def _wall_time_ms() -> int:
+    """Return current wall-clock Unix timestamp in milliseconds."""
+    return int(time.time() * MILLISECONDS_PER_SECOND)
+
+
+class SimulationRuntime:
+    """Manages the decoupled physics loop, camera capture, teleop input, and recording.
+
+    All MuJoCo stepping and rendering execute on a single dedicated thread to satisfy
+    OpenGL thread-affinity requirements while isolating control stability from UI
+    WebSocket backpressure (NFR-02).
+    """
+
+    def __init__(
+        self,
+        config: AppConfig,
+        physics: PhysicsEnginePort,
+        detector: ArUcoDetectorPort,
+        recorder: EpisodeRecorderPort,
+    ) -> None:
+        """Initialize the simulation runtime with injected Clean Architecture ports.
+
+        Args:
+            config: Validated application configuration.
+            physics: Physics engine port implementation.
+            detector: ArUco detector and JPEG encoder port implementation.
+            recorder: Episode recorder port implementation.
+        """
+        self._config = config
+        self._physics = physics
+        self._detector = detector
+        self._recorder = recorder
+        self._safety = TeleopSafetyController(
+            teleop_config=config.simulation.teleop,
+            geofence_config=config.simulation.geofence,
+            timing_config=config.simulation.timing,
+        )
+
+        self._control_lock = threading.Lock()
+        self._mailbox_lock = threading.Lock()
+        self._stop_event = threading.Event()
+        self._thread: threading.Thread | None = None
+
+        self._seed: int = config.mission.default_seed
+        self._run_id: str = _generate_run_id(config.mission.name, self._seed)
+        self._requested_cmd: TeleopCommand = TeleopCommand.zero()
+        self._last_cmd_monotonic: float = 0.0
+        self._estop_active: bool = False
+        self._pending_reset: tuple[int, bool] | None = None
+        self._pending_recording_toggle: bool | None = None
+
+        self._telemetry_seq: int = 0
+        self._camera_seq: int = 0
+        self._latest_aruco: tuple[ArUcoDetection, ...] = ()
+        self._prev_geofence_clamped: bool = False
+        self._prev_aruco_locked: bool = False
+
+        self._latest_telemetry: TelemetrySnapshot | None = None
+        self._latest_cameras: CameraBundle | None = None
+        self._last_saved_summary: EpisodeSummary | None = None
+
+        if config.mission.auto_record:
+            self._start_recording_internal(sim_time_s=0.0)
+
+        # Capture an initial snapshot and camera bundle synchronously on setup
+        self._publish_initial_state()
+
+    def _publish_initial_state(self) -> None:
+        """Populate initial telemetry and camera mailboxes before the loop starts."""
+        state = self._physics.read_drone_state()
+        imu = self._physics.read_imu()
+        rf = self._physics.read_rangefinder()
+        self._capture_cameras_internal(state.sim_time_s)
+        safe_cmd, safety, mode = self._safety.evaluate(
+            requested=TeleopCommand.zero(),
+            state=state,
+            now_monotonic_s=time.monotonic(),
+            last_command_monotonic_s=0.0,
+            estop_active=self._estop_active,
+        )
+        snapshot = TelemetrySnapshot(
+            run_id=self._run_id,
+            seq=self._telemetry_seq,
+            sim_time_s=state.sim_time_s,
+            wall_time_ms=_wall_time_ms(),
+            budget_remaining_s=max(
+                0.0, self._config.simulation.timing.autonomy_budget_s - state.sim_time_s
+            ),
+            mode=mode,
+            recording=self._recorder.is_recording,
+            drone=state,
+            imu=imu,
+            rangefinder=rf,
+            teleop_applied=safe_cmd,
+            safety=safety,
+            aruco_detections=self._latest_aruco,
+        )
+        with self._mailbox_lock:
+            self._latest_telemetry = snapshot
+
+    def start(self) -> None:
+        """Start the dedicated background simulation loop thread."""
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop_event.clear()
+        self._thread = threading.Thread(
+            target=self._run_loop,
+            name="citrusguard-sim-loop",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def stop(self) -> None:
+        """Gracefully stop the background loop, finalize active recording, and close physics."""
+        self._stop_event.set()
+        if self._thread is not None:
+            self._thread.join(timeout=3.0)
+            self._thread = None
+        if self._recorder.is_recording:
+            self._last_saved_summary = self._recorder.finalize_episode()
+        self._physics.close()
+
+    def set_teleop(self, command: TeleopCommand) -> None:
+        """Update the latest operator teleoperation velocity setpoint."""
+        with self._control_lock:
+            self._requested_cmd = command
+            self._last_cmd_monotonic = time.monotonic()
+
+    def trigger_estop(self) -> None:
+        """Latch Emergency Stop immediately."""
+        with self._control_lock:
+            self._estop_active = True
+            self._requested_cmd = TeleopCommand.zero()
+
+    def request_reset(self, seed: int | None = None, record_episode: bool = False) -> str:
+        """Schedule a deterministic simulation reset on the simulation thread.
+
+        Args:
+            seed: Optional new integer RNG seed; keeps current seed when omitted.
+            record_episode: When True, automatically starts recording the new episode.
+
+        Returns:
+            New episode `run_id` assigned to the reset session.
+        """
+        with self._control_lock:
+            next_seed = self._seed if seed is None else seed
+            next_run_id = _generate_run_id(self._config.mission.name, next_seed)
+            self._seed = next_seed
+            self._run_id = next_run_id
+            self._estop_active = False
+            self._requested_cmd = TeleopCommand.zero()
+            self._last_cmd_monotonic = 0.0
+            self._pending_reset = (next_seed, record_episode)
+            return next_run_id
+
+    def set_recording(self, enabled: bool) -> None:
+        """Request starting or stopping episode recording on the simulation thread."""
+        with self._control_lock:
+            self._pending_recording_toggle = enabled
+
+    def step_once_sync(self, now_monotonic_s: float | None = None) -> TelemetrySnapshot:
+        """Execute one deterministic physics tick synchronously (useful for tests & CLI).
+
+        Args:
+            now_monotonic_s: Optional explicit monotonic timestamp for deterministic testing.
+
+        Returns:
+            Newly captured `TelemetrySnapshot`.
+        """
+        now_mono = time.monotonic() if now_monotonic_s is None else now_monotonic_s
+        self._process_pending_controls()
+
+        with self._control_lock:
+            requested = self._requested_cmd
+            last_cmd_mono = self._last_cmd_monotonic
+            estop = self._estop_active
+            run_id = self._run_id
+
+        prev_state = self._physics.read_drone_state()
+        safe_cmd, safety, mode = self._safety.evaluate(
+            requested=requested,
+            state=prev_state,
+            now_monotonic_s=now_mono,
+            last_command_monotonic_s=last_cmd_mono,
+            estop_active=estop,
+        )
+
+        next_state = self._physics.step(command=safe_cmd, estop_active=safety.estop_active)
+        imu = self._physics.read_imu()
+        rf = self._physics.read_rangefinder()
+
+        self._telemetry_seq += 1
+        snapshot = TelemetrySnapshot(
+            run_id=run_id,
+            seq=self._telemetry_seq,
+            sim_time_s=next_state.sim_time_s,
+            wall_time_ms=_wall_time_ms(),
+            budget_remaining_s=max(
+                0.0, self._config.simulation.timing.autonomy_budget_s - next_state.sim_time_s
+            ),
+            mode=mode,
+            recording=self._recorder.is_recording,
+            drone=next_state,
+            imu=imu,
+            rangefinder=rf,
+            teleop_applied=safe_cmd,
+            safety=safety,
+            aruco_detections=self._latest_aruco,
+        )
+
+        self._record_edge_events(snapshot)
+        self._recorder.record_sample(snapshot)
+
+        with self._mailbox_lock:
+            self._latest_telemetry = snapshot
+        return snapshot
+
+    def capture_cameras_sync(self) -> CameraBundle:
+        """Render both cameras and update the latest camera mailbox synchronously."""
+        sim_time_s = self._physics.read_drone_state().sim_time_s
+        return self._capture_cameras_internal(sim_time_s)
+
+    def get_latest_telemetry(self) -> TelemetrySnapshot:
+        """Return the most recent immutable `TelemetrySnapshot` from the mailbox."""
+        with self._mailbox_lock:
+            if self._latest_telemetry is None:
+                raise RuntimeError("Telemetry mailbox is not initialized.")
+            return self._latest_telemetry
+
+    def get_latest_cameras(self) -> CameraBundle:
+        """Return the most recent immutable `CameraBundle` from the mailbox."""
+        with self._mailbox_lock:
+            if self._latest_cameras is None:
+                raise RuntimeError("Camera mailbox is not initialized.")
+            return self._latest_cameras
+
+    def get_last_saved_summary(self) -> EpisodeSummary | None:
+        """Return the summary of the most recently finalized recorded episode, if any."""
+        with self._mailbox_lock:
+            return self._last_saved_summary
+
+    def _run_loop(self) -> None:
+        """Real-time paced physics stepping loop decoupled from camera capture cadence."""
+        timing = self._config.simulation.timing
+        dt = timing.physics_dt_s
+        telemetry_period = 1.0 / timing.telemetry_rate_hz
+        camera_period = 1.0 / timing.camera_rate_hz
+
+        next_step_wall = time.monotonic()
+        last_telemetry_wall = 0.0
+        last_camera_wall = 0.0
+
+        while not self._stop_event.is_set():
+            now_mono = time.monotonic()
+            self._process_pending_controls()
+
+            with self._control_lock:
+                requested = self._requested_cmd
+                last_cmd_mono = self._last_cmd_monotonic
+                estop = self._estop_active
+                run_id = self._run_id
+
+            prev_state = self._physics.read_drone_state()
+            safe_cmd, safety, mode = self._safety.evaluate(
+                requested=requested,
+                state=prev_state,
+                now_monotonic_s=now_mono,
+                last_command_monotonic_s=last_cmd_mono,
+                estop_active=estop,
+            )
+
+            next_state = self._physics.step(command=safe_cmd, estop_active=safety.estop_active)
+
+            if now_mono - last_camera_wall >= camera_period:
+                self._capture_cameras_internal(next_state.sim_time_s)
+                last_camera_wall = now_mono
+
+            if now_mono - last_telemetry_wall >= telemetry_period:
+                imu = self._physics.read_imu()
+                rf = self._physics.read_rangefinder()
+                self._telemetry_seq += 1
+                snapshot = TelemetrySnapshot(
+                    run_id=run_id,
+                    seq=self._telemetry_seq,
+                    sim_time_s=next_state.sim_time_s,
+                    wall_time_ms=_wall_time_ms(),
+                    budget_remaining_s=max(
+                        0.0, timing.autonomy_budget_s - next_state.sim_time_s
+                    ),
+                    mode=mode,
+                    recording=self._recorder.is_recording,
+                    drone=next_state,
+                    imu=imu,
+                    rangefinder=rf,
+                    teleop_applied=safe_cmd,
+                    safety=safety,
+                    aruco_detections=self._latest_aruco,
+                )
+                self._record_edge_events(snapshot)
+                self._recorder.record_sample(snapshot)
+                with self._mailbox_lock:
+                    self._latest_telemetry = snapshot
+                last_telemetry_wall = now_mono
+
+            next_step_wall += dt
+            sleep_s = next_step_wall - time.monotonic()
+            if sleep_s > 0.0:
+                time.sleep(sleep_s)
+            else:
+                # Re-sync wall clock after heavy camera frames to prevent catch-up bursts
+                next_step_wall = time.monotonic()
+
+    def _process_pending_controls(self) -> None:
+        """Apply any queued reset or recording-toggle commands on the simulation thread."""
+        with self._control_lock:
+            pending_reset = self._pending_reset
+            self._pending_reset = None
+            pending_rec = self._pending_recording_toggle
+            self._pending_recording_toggle = None
+
+        if pending_reset is not None:
+            seed, auto_record = pending_reset
+            if self._recorder.is_recording:
+                self._recorder.record_event(
+                    AuditEvent(
+                        sim_time_s=self._physics.read_drone_state().sim_time_s,
+                        wall_time_ms=_wall_time_ms(),
+                        event_type=EventType.EPISODE_STOPPED,
+                        message="Recording stopped due to simulation reset.",
+                    )
+                )
+                summary = self._recorder.finalize_episode()
+                with self._mailbox_lock:
+                    self._last_saved_summary = summary
+
+            self._physics.reset(seed)
+            self._telemetry_seq = 0
+            self._camera_seq = 0
+            self._prev_geofence_clamped = False
+            self._prev_aruco_locked = False
+            if auto_record:
+                self._start_recording_internal(sim_time_s=0.0)
+                self._recorder.record_event(
+                    AuditEvent(
+                        sim_time_s=0.0,
+                        wall_time_ms=_wall_time_ms(),
+                        event_type=EventType.EPISODE_RESET,
+                        message="Simulation reset with recording enabled.",
+                        payload={"seed": seed},
+                    )
+                )
+            self._publish_initial_state()
+
+        if pending_rec is not None:
+            sim_time_s = self._physics.read_drone_state().sim_time_s
+            if pending_rec and not self._recorder.is_recording:
+                with self._control_lock:
+                    self._run_id = _generate_run_id(self._config.mission.name, self._seed)
+                self._start_recording_internal(sim_time_s=sim_time_s)
+            elif not pending_rec and self._recorder.is_recording:
+                self._recorder.record_event(
+                    AuditEvent(
+                        sim_time_s=sim_time_s,
+                        wall_time_ms=_wall_time_ms(),
+                        event_type=EventType.EPISODE_STOPPED,
+                        message="Recording stopped by operator.",
+                    )
+                )
+                summary = self._recorder.finalize_episode()
+                with self._mailbox_lock:
+                    self._last_saved_summary = summary
+
+    def _start_recording_internal(self, sim_time_s: float) -> None:
+        """Start a new episode recording buffer with current metadata."""
+        metadata = EpisodeMetadata(
+            run_id=self._run_id,
+            schema_version=self._config.simulation.schema_version,
+            mission_name=self._config.mission.name,
+            seed=self._seed,
+            config_hash=self._config.config_hash,
+            created_at_utc=_utc_now_iso(),
+        )
+        self._recorder.start_episode(metadata)
+        self._recorder.record_event(
+            AuditEvent(
+                sim_time_s=sim_time_s,
+                wall_time_ms=_wall_time_ms(),
+                event_type=EventType.EPISODE_STARTED,
+                message="Episode recording started.",
+                payload={"seed": self._seed, "mission": self._config.mission.name},
+            )
+        )
+
+    def _capture_cameras_internal(self, sim_time_s: float) -> CameraBundle:
+        """Render both onboard cameras, detect ArUco markers, and update the mailbox."""
+        front_rgb, fw, fh = self._physics.render_camera_rgb(CameraId.FRONT)
+        front_jpeg = self._detector.encode_jpeg(front_rgb, fw, fh)
+
+        down_rgb, dw, dh = self._physics.render_camera_rgb(CameraId.DOWNWARD)
+        detections, down_jpeg = self._detector.detect_and_annotate_jpeg(down_rgb, dw, dh)
+
+        self._latest_aruco = detections
+        self._camera_seq += 1
+
+        bundle = CameraBundle(
+            run_id=self._run_id,
+            seq=self._camera_seq,
+            sim_time_s=sim_time_s,
+            front=CameraFrame(
+                camera_id=CameraId.FRONT,
+                width_px=fw,
+                height_px=fh,
+                jpeg_bytes=front_jpeg,
+                sim_time_s=sim_time_s,
+            ),
+            downward=CameraFrame(
+                camera_id=CameraId.DOWNWARD,
+                width_px=dw,
+                height_px=dh,
+                jpeg_bytes=down_jpeg,
+                sim_time_s=sim_time_s,
+            ),
+            aruco_detections=detections,
+        )
+        with self._mailbox_lock:
+            self._latest_cameras = bundle
+        return bundle
+
+    def _record_edge_events(self, snapshot: TelemetrySnapshot) -> None:
+        """Record edge-triggered safety and ArUco lock audit events."""
+        if snapshot.safety.geofence_clamped and not self._prev_geofence_clamped:
+            self._recorder.record_event(
+                AuditEvent(
+                    sim_time_s=snapshot.sim_time_s,
+                    wall_time_ms=snapshot.wall_time_ms,
+                    event_type=EventType.GEOFENCE_CLAMPED,
+                    message="Velocity command clamped by geofence boundary.",
+                    payload={
+                        "x": round(snapshot.drone.pose.position.x, 3),
+                        "y": round(snapshot.drone.pose.position.y, 3),
+                        "z": round(snapshot.drone.pose.position.z, 3),
+                    },
+                )
+            )
+        self._prev_geofence_clamped = snapshot.safety.geofence_clamped
+
+        aruco_locked = len(snapshot.aruco_detections) > 0
+        if aruco_locked and not self._prev_aruco_locked:
+            self._recorder.record_event(
+                AuditEvent(
+                    sim_time_s=snapshot.sim_time_s,
+                    wall_time_ms=snapshot.wall_time_ms,
+                    event_type=EventType.ARUCO_LOCKED,
+                    message="Downward camera acquired ArUco pad markers.",
+                    payload={"count": len(snapshot.aruco_detections)},
+                )
+            )
+        elif not aruco_locked and self._prev_aruco_locked:
+            self._recorder.record_event(
+                AuditEvent(
+                    sim_time_s=snapshot.sim_time_s,
+                    wall_time_ms=snapshot.wall_time_ms,
+                    event_type=EventType.ARUCO_LOST,
+                    message="Downward camera lost ArUco pad lock.",
+                )
+            )
+        self._prev_aruco_locked = aruco_locked

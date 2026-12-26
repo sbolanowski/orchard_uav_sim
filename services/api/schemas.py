@@ -1,0 +1,172 @@
+"""Pydantic v2 API contracts serving as the single source of truth for the web cockpit."""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+
+class HealthResponse(BaseModel):
+    """Gateway liveness and operating mode response."""
+
+    status: str
+    service: str
+    sim_mode: str
+    sim_core_reachable: bool
+    mission_name: str
+    config_hash: str
+
+
+class TeleopRequest(BaseModel):
+    """Manual body-frame (`FLU`) velocity and yaw-rate setpoint request."""
+
+    vx_mps: float = Field(default=0.0, description="Forward body velocity in m/s.")
+    vy_mps: float = Field(default=0.0, description="Left body velocity in m/s.")
+    vz_mps: float = Field(default=0.0, description="Upward vertical velocity in m/s.")
+    yaw_rate_radps: float = Field(default=0.0, description="CCW yaw angular rate in rad/s.")
+
+
+class ResetRequest(BaseModel):
+    """Episode reset request with optional deterministic RNG seed."""
+
+    seed: int | None = Field(default=None, ge=0, description="Optional deterministic integer seed.")
+    record_episode: bool = Field(
+        default=False,
+        description="Automatically start recording the episode immediately after reset.",
+    )
+
+
+class RecordingRequest(BaseModel):
+    """Request payload to start or stop episode recording."""
+
+    enabled: bool = Field(description="True to start recording, False to finalize and save.")
+
+
+class PoseSchema(BaseModel):
+    """6-DoF World ENU pose schema."""
+
+    x: float
+    y: float
+    z: float
+    roll: float
+    pitch: float
+    yaw: float
+
+
+class VelocitySchema(BaseModel):
+    """6-DoF velocity twist schema."""
+
+    vx: float
+    vy: float
+    vz: float
+    wx: float
+    wy: float
+    wz: float
+
+
+class ImuSchema(BaseModel):
+    """Body-frame IMU reading schema."""
+
+    ax: float
+    ay: float
+    az: float
+    gx: float
+    gy: float
+    gz: float
+
+
+class RangefinderSchema(BaseModel):
+    """1D downward rangefinder reading schema."""
+
+    distance_m: float
+    valid: bool
+
+
+class SafetySchema(BaseModel):
+    """Active safety envelope status flags."""
+
+    estop_active: bool
+    geofence_clamped: bool
+    deadman_expired: bool
+    budget_exhausted: bool
+
+
+class ArUcoMarkerSchema(BaseModel):
+    """Summary of one detected ArUco marker in the downward camera."""
+
+    marker_id: int
+    center_px: tuple[float, float]
+    corner_count: int
+
+
+class TelemetryFrameSchema(BaseModel):
+    """Telemetry WebSocket payload schema."""
+
+    run_id: str
+    seq: int
+    sim_time_s: float
+    wall_time_ms: int
+    budget_remaining_s: float
+    mode: str
+    recording: bool
+    pose: PoseSchema
+    velocity: VelocitySchema
+    imu: ImuSchema
+    rangefinder: RangefinderSchema
+    teleop_applied: TeleopRequest
+    safety: SafetySchema
+    aruco_markers: list[ArUcoMarkerSchema]
+
+
+class CameraFrameSchema(BaseModel):
+    """Single base64-encoded JPEG camera frame."""
+
+    camera_id: str
+    width_px: int
+    height_px: int
+    jpeg_b64: str
+
+
+class CameraBundleSchema(BaseModel):
+    """Synchronized dual-camera WebSocket payload."""
+
+    run_id: str
+    seq: int
+    sim_time_s: float
+    front: CameraFrameSchema
+    downward: CameraFrameSchema
+    aruco_markers: list[ArUcoMarkerSchema]
+
+
+class EpisodeSummarySchema(BaseModel):
+    """Recorded episode metadata and aggregate metrics."""
+
+    run_id: str
+    schema_version: str
+    mission_name: str
+    seed: int
+    config_hash: str
+    created_at_utc: str
+    duration_s: float
+    sample_count: int
+    event_count: int
+    max_altitude_m: float
+    estop_triggered: bool
+    aruco_frames_with_lock: int
+
+
+class AuditEventSchema(BaseModel):
+    """Discrete audit event persisted in `events.jsonl`."""
+
+    sim_time_s: float
+    wall_time_ms: int
+    event_type: str
+    message: str
+    payload: dict[str, str | int | float | bool]
+
+
+class EpisodeDetailResponse(BaseModel):
+    """Full episode replay payload returned by `GET /api/v1/replays/{run_id}`."""
+
+    summary: EpisodeSummarySchema
+    telemetry: list[dict[str, object]]
+    events: list[AuditEventSchema]
