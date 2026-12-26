@@ -3,12 +3,12 @@
   "schema_version": "1.0.0",
   "mission_name": "phase0_teleop",
   "seed": 42,
-  "config_hash": "fb179681cb212bd07a562f0d86da4b7243b300ebd7886b222831642d0f0ffead",
-  "created_at_utc": "2026-12-26T17:28:19Z",
+  "config_hash": "478eb4f7b9d1bc6cca51268e0b1926a8959d083fbd4530b39ecd4cff4bf80277",
+  "created_at_utc": "2026-12-26T17:56:02Z",
   "duration_s": 6.05,
   "sample_count": 122,
-  "event_count": 3,
-  "max_altitude_m": 1.6861,
+  "event_count": 4,
+  "max_altitude_m": 1.6921,
   "estop_triggered": false,
   "aruco_frames_with_lock": 102
 }

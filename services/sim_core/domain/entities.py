@@ -50,6 +50,34 @@ class ImuSample:
 
 
 @dataclass(frozen=True)
+class BatterySample:
+    """Simulated onboard LiPo battery sensor reading modeling the 60 s autonomy budget.
+
+    Attributes:
+        soc_pct: State of charge percentage in `[0.0, 100.0]`.
+        voltage_v: Instantaneous pack terminal voltage in Volts.
+        current_a: Instantaneous pack discharge current draw in Amperes.
+        remaining_s: Remaining flight autonomy time in seconds.
+        low_warning: True when `soc_pct` is at or below the configured low threshold.
+        critical: True when `soc_pct` is at or below the configured critical threshold.
+    """
+
+    soc_pct: float
+    voltage_v: float
+    current_a: float
+    remaining_s: float
+    low_warning: bool
+    critical: bool
+
+    def __post_init__(self) -> None:
+        """Validate battery sample ranges."""
+        if not (0.0 <= self.soc_pct <= 100.0):
+            raise DomainValidationError("battery.soc_pct must be within [0, 100].")
+        if self.voltage_v < 0.0 or self.current_a < 0.0 or self.remaining_s < 0.0:
+            raise DomainValidationError("battery voltage, current, and remaining_s must be >= 0.")
+
+
+@dataclass(frozen=True)
 class RangefinderSample:
     """1D downward rangefinder measurement aligned with body `-Z`.
 
@@ -145,6 +173,16 @@ class TelemetrySnapshot:
     teleop_applied: TeleopCommand
     safety: SafetyStatus
     aruco_detections: tuple[ArUcoDetection, ...] = ()
+    battery: BatterySample = field(
+        default_factory=lambda: BatterySample(
+            soc_pct=100.0,
+            voltage_v=12.6,
+            current_a=0.0,
+            remaining_s=60.0,
+            low_warning=False,
+            critical=False,
+        )
+    )
 
 
 @dataclass(frozen=True)

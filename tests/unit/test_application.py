@@ -8,7 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from sim_core.application import ReplayService, SimulationRuntime, TeleopSafetyController
+from sim_core.application import (
+    BatterySensorModel,
+    ReplayService,
+    SimulationRuntime,
+    TeleopSafetyController,
+)
 from sim_core.config import load_app_config
 from sim_core.domain import (
     ArUcoDetection,
@@ -280,6 +285,7 @@ def test_simulation_runtime_sync_step_and_recording_lifecycle() -> None:
 
     runtime = SimulationRuntime(config=config, physics=physics, detector=detector, recorder=store)
     runtime.set_recording(True)
+    assert runtime.set_motors_armed(True)
     runtime.set_teleop(TeleopCommand(vz_mps=1.0))
 
     now = 100.0
@@ -287,6 +293,7 @@ def test_simulation_runtime_sync_step_and_recording_lifecycle() -> None:
     for idx in range(5):
         snap = runtime.step_once_sync(now_monotonic_s=now + idx * 0.05)
         assert snap.recording
+        assert snap.safety.motors_armed
 
     runtime.set_recording(False)
     runtime.step_once_sync(now_monotonic_s=now + 0.3)
@@ -299,27 +306,76 @@ def test_simulation_runtime_sync_step_and_recording_lifecycle() -> None:
     assert len(replay_svc.list_episodes()) == 1
 
 
-def test_flight_budget_does_not_drain_while_idle_on_pad() -> None:
-    """Autonomy budget remains full while parked idle before takeoff, allowing Space climb."""
+def test_disarmed_drone_cannot_move_and_does_not_drain_battery() -> None:
+    """While motors are disarmed, teleop commands are ignored and battery stays at 100%."""
     config = load_app_config()
     physics = FakePhysicsEngine()
     detector = FakeArUcoDetector()
     store = FakeEpisodeStore()
 
     runtime = SimulationRuntime(config=config, physics=physics, detector=detector, recorder=store)
-    # Simulate container sitting idle for 120 seconds before user presses Space
-    physics._time = 120.0
-    idle_snap = runtime.step_once_sync(now_monotonic_s=200.0)
-    assert idle_snap.budget_remaining_s == pytest.approx(config.simulation.timing.autonomy_budget_s)
-    assert not idle_snap.safety.budget_exhausted
 
-    # Now press Space (vz > 0): takeoff must succeed cleanly!
+    # Attempt to fly while DISARMED: must remain stationary and preserve 100% battery
+    runtime.set_teleop(TeleopCommand(vx_mps=2.0, vz_mps=1.5))
+    runtime._last_cmd_monotonic = 200.0
+    for idx in range(10):
+        snap = runtime.step_once_sync(now_monotonic_s=200.0 + idx * 0.05)
+        assert snap.mode is FlightMode.DISARMED
+        assert not snap.safety.motors_armed
+        assert snap.teleop_applied == TeleopCommand.zero()
+        assert snap.battery.soc_pct == pytest.approx(100.0)
+        assert snap.battery.current_a == pytest.approx(0.0)
+        assert snap.budget_remaining_s == pytest.approx(
+            config.simulation.timing.autonomy_budget_s
+        )
+        assert snap.drone.pose.position.x == pytest.approx(0.0)
+
+    # Now ARM motors: drone climbs and battery discharges cleanly
+    assert runtime.set_motors_armed(True)
     runtime.set_teleop(TeleopCommand(vz_mps=1.5))
-    runtime._last_cmd_monotonic = 200.05
-    takeoff_snap = runtime.step_once_sync(now_monotonic_s=200.05)
-    assert takeoff_snap.teleop_applied.vz_mps == pytest.approx(1.5)
-    assert not takeoff_snap.safety.budget_exhausted
-    assert takeoff_snap.drone.pose.position.z > idle_snap.drone.pose.position.z
+    runtime._last_cmd_monotonic = 201.0
+    armed_snap = runtime.step_once_sync(now_monotonic_s=201.0)
+    assert armed_snap.safety.motors_armed
+    assert armed_snap.teleop_applied.vz_mps == pytest.approx(1.5)
+    assert armed_snap.battery.current_a > 0.0
+    assert armed_snap.battery.remaining_s < config.simulation.timing.autonomy_budget_s
+    assert armed_snap.battery.soc_pct < 100.0
+
+    # Disarm pauses discharge immediately
+    soc_before_disarm = armed_snap.battery.remaining_s
+    assert not runtime.set_motors_armed(False)
+    paused_snap = runtime.step_once_sync(now_monotonic_s=201.1)
+    assert paused_snap.mode is FlightMode.DISARMED
+    assert paused_snap.battery.current_a == pytest.approx(0.0)
+    assert paused_snap.battery.remaining_s == pytest.approx(soc_before_disarm)
+
+
+def test_battery_sensor_model_discharges_over_60s_and_flags_warnings() -> None:
+    """BatterySensorModel drains linearly across 60s when armed and triggers low/critical flags."""
+    config = load_app_config()
+    battery = BatterySensorModel(
+        battery_config=config.sensors.battery,
+        teleop_config=config.simulation.teleop,
+        autonomy_budget_s=config.simulation.timing.autonomy_budget_s,
+    )
+
+    idle = battery.step(dt_s=10.0, motors_armed=False, altitude_m=0.1, command=TeleopCommand.zero())
+    assert idle.soc_pct == pytest.approx(100.0)
+    assert idle.current_a == pytest.approx(0.0)
+
+    mid = battery.step(
+        dt_s=48.0, motors_armed=True, altitude_m=1.5, command=TeleopCommand(vx_mps=1.0)
+    )
+    assert mid.soc_pct == pytest.approx(20.0)
+    assert mid.low_warning
+    assert not mid.critical
+    assert mid.current_a > config.sensors.battery.hover_current_a
+
+    empty = battery.step(dt_s=15.0, motors_armed=True, altitude_m=1.5, command=TeleopCommand.zero())
+    assert empty.soc_pct == pytest.approx(0.0)
+    assert empty.remaining_s == pytest.approx(0.0)
+    assert empty.critical
+    assert battery.is_depleted
 
 
 def test_application_layer_has_zero_framework_imports() -> None:

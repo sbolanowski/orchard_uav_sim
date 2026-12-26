@@ -19,6 +19,7 @@ from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnec
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.schemas import (
+    ArmRequest,
     AuditEventSchema,
     EpisodeDetailResponse,
     EpisodeSummarySchema,
@@ -231,6 +232,11 @@ def create_api_app(
     async def trigger_estop() -> dict[str, object]:
         """Immediately engage Emergency Stop on the live UAV."""
         return await _proxy_post("/internal/estop")
+
+    @app.post("/api/v1/simulation/arm")
+    async def arm_motors(request: ArmRequest) -> dict[str, object]:
+        """Arm (start) or disarm (stop) UAV propulsion motors."""
+        return await _proxy_post("/internal/arm", request.model_dump())
 
     @app.post("/api/v1/simulation/reset")
     async def reset_simulation(request: ResetRequest) -> dict[str, object]:

@@ -200,13 +200,15 @@ class SafetyStatus:
         estop_active: True when Emergency Stop is latched.
         geofence_clamped: True when the command was constrained by geofence bounds.
         deadman_expired: True when teleop input timed out and fell back to zero hover.
-        budget_exhausted: True when simulated flight time reached the 60 s autonomy budget.
+        budget_exhausted: True when simulated flight battery reached 0% (60 s budget depleted).
+        motors_armed: True when propulsion motors are armed and permitted to spin/move.
     """
 
     estop_active: bool
     geofence_clamped: bool
     deadman_expired: bool
     budget_exhausted: bool
+    motors_armed: bool = False
 
 
 @dataclass(frozen=True)

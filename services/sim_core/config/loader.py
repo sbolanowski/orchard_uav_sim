@@ -21,6 +21,7 @@ from sim_core.config.constants import (
 from sim_core.config.models import (
     AppConfig,
     ArUcoConfig,
+    BatterySensorConfig,
     CameraSpecConfig,
     ConfigurationError,
     DroneConfig,
@@ -217,6 +218,7 @@ def _parse_sensors_config(raw: dict[str, Any]) -> SensorsConfig:
     aruco_raw = _require_section(raw, "aruco", "sensors")
     imu_raw = _require_section(raw, "imu", "sensors")
     rf_raw = _require_section(raw, "rangefinder", "sensors")
+    bat_raw = _require_section(raw, "battery", "sensors")
 
     marker_ids_raw = _require_field(aruco_raw, "marker_ids", "sensors.aruco")
     if not isinstance(marker_ids_raw, list | tuple):
@@ -255,6 +257,28 @@ def _parse_sensors_config(raw: dict[str, Any]) -> SensorsConfig:
             min_range_m=float(_require_field(rf_raw, "min_range_m", "sensors.rangefinder")),
             max_range_m=float(_require_field(rf_raw, "max_range_m", "sensors.rangefinder")),
             noise_std_m=float(_require_field(rf_raw, "noise_std_m", "sensors.rangefinder")),
+        ),
+        battery=BatterySensorConfig(
+            cell_count=int(_require_field(bat_raw, "cell_count", "sensors.battery")),
+            full_voltage_v=float(_require_field(bat_raw, "full_voltage_v", "sensors.battery")),
+            nominal_voltage_v=float(
+                _require_field(bat_raw, "nominal_voltage_v", "sensors.battery")
+            ),
+            empty_voltage_v=float(_require_field(bat_raw, "empty_voltage_v", "sensors.battery")),
+            low_battery_pct=float(_require_field(bat_raw, "low_battery_pct", "sensors.battery")),
+            critical_battery_pct=float(
+                _require_field(bat_raw, "critical_battery_pct", "sensors.battery")
+            ),
+            idle_armed_current_a=float(
+                _require_field(bat_raw, "idle_armed_current_a", "sensors.battery")
+            ),
+            hover_current_a=float(_require_field(bat_raw, "hover_current_a", "sensors.battery")),
+            max_load_extra_current_a=float(
+                _require_field(bat_raw, "max_load_extra_current_a", "sensors.battery")
+            ),
+            load_voltage_sag_v=float(
+                _require_field(bat_raw, "load_voltage_sag_v", "sensors.battery")
+            ),
         ),
     )
 

@@ -302,6 +302,35 @@ class RangefinderConfig:
 
 
 @dataclass(frozen=True)
+class BatterySensorConfig:
+    """Simulated LiPo battery sensor electrical and warning thresholds."""
+
+    cell_count: int
+    full_voltage_v: float
+    nominal_voltage_v: float
+    empty_voltage_v: float
+    low_battery_pct: float
+    critical_battery_pct: float
+    idle_armed_current_a: float
+    hover_current_a: float
+    max_load_extra_current_a: float
+    load_voltage_sag_v: float
+
+    def __post_init__(self) -> None:
+        """Validate battery electrical bounds."""
+        if self.cell_count < 1:
+            raise ConfigurationError("battery.cell_count must be at least 1.")
+        if not (0.0 < self.empty_voltage_v < self.nominal_voltage_v < self.full_voltage_v):
+            raise ConfigurationError(
+                "battery voltages must satisfy 0 < empty < nominal < full."
+            )
+        if not (0.0 < self.critical_battery_pct < self.low_battery_pct < 100.0):
+            raise ConfigurationError(
+                "battery warning percentages must satisfy 0 < critical < low < 100."
+            )
+
+
+@dataclass(frozen=True)
 class SensorsConfig:
     """Root configuration parsed from `configs/constants/sensors.yaml`."""
 
@@ -310,6 +339,7 @@ class SensorsConfig:
     aruco: ArUcoConfig
     imu: ImuSensorConfig
     rangefinder: RangefinderConfig
+    battery: BatterySensorConfig
 
 
 @dataclass(frozen=True)

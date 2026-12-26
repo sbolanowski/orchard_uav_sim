@@ -1,3 +1,4 @@
-{"sim_time_s": 0.0, "wall_time_ms": 1798306099779, "event_type": "EPISODE_STARTED", "message": "Episode recording started.", "payload": {"seed": 42, "mission": "phase0_teleop"}}
-{"sim_time_s": 0.8050000000000006, "wall_time_ms": 1798306099848, "event_type": "ARUCO_LOCKED", "message": "Downward camera acquired ArUco pad markers.", "payload": {"count": 4}}
-{"sim_time_s": 5.904999999999896, "wall_time_ms": 1798306100119, "event_type": "ARUCO_LOST", "message": "Downward camera lost ArUco pad lock.", "payload": {}}
+{"sim_time_s": 0.0, "wall_time_ms": 1798307762388, "event_type": "EPISODE_STARTED", "message": "Episode recording started.", "payload": {"seed": 42, "mission": "phase0_teleop"}}
+{"sim_time_s": 0.0, "wall_time_ms": 1798307762388, "event_type": "MOTORS_ARMED", "message": "Motors armed by operator; battery discharge started.", "payload": {"battery_soc_pct": 100.0}}
+{"sim_time_s": 0.7050000000000005, "wall_time_ms": 1798307762578, "event_type": "ARUCO_LOCKED", "message": "Downward camera acquired ArUco pad markers.", "payload": {"count": 2}}
+{"sim_time_s": 5.8049999999998985, "wall_time_ms": 1798307762924, "event_type": "ARUCO_LOST", "message": "Downward camera lost ArUco pad lock.", "payload": {}}

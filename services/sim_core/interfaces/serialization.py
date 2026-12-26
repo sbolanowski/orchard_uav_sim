@@ -68,6 +68,14 @@ def serialize_public_config(config: AppConfig) -> dict[str, object]:
                 "fovy_deg": sensors.downward_camera.fovy_deg,
             },
         },
+        "battery": {
+            "cell_count": sensors.battery.cell_count,
+            "full_voltage_v": sensors.battery.full_voltage_v,
+            "nominal_voltage_v": sensors.battery.nominal_voltage_v,
+            "empty_voltage_v": sensors.battery.empty_voltage_v,
+            "low_battery_pct": sensors.battery.low_battery_pct,
+            "critical_battery_pct": sensors.battery.critical_battery_pct,
+        },
         "orchard": {
             "lemon_radius_m": world.orchard.lemon_radius_m,
             "phase0_trees": [
@@ -144,6 +152,15 @@ def serialize_telemetry(snapshot: TelemetrySnapshot) -> dict[str, object]:
             "geofence_clamped": snapshot.safety.geofence_clamped,
             "deadman_expired": snapshot.safety.deadman_expired,
             "budget_exhausted": snapshot.safety.budget_exhausted,
+            "motors_armed": snapshot.safety.motors_armed,
+        },
+        "battery": {
+            "soc_pct": snapshot.battery.soc_pct,
+            "voltage_v": snapshot.battery.voltage_v,
+            "current_a": snapshot.battery.current_a,
+            "remaining_s": snapshot.battery.remaining_s,
+            "low_warning": snapshot.battery.low_warning,
+            "critical": snapshot.battery.critical,
         },
         "aruco_markers": [
             {

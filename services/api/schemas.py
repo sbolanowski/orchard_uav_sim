@@ -41,6 +41,12 @@ class RecordingRequest(BaseModel):
     enabled: bool = Field(description="True to start recording, False to finalize and save.")
 
 
+class ArmRequest(BaseModel):
+    """Request payload to arm (start) or disarm (stop) propulsion motors."""
+
+    armed: bool = Field(description="True to start motors and enable flight/battery discharge.")
+
+
 class PoseSchema(BaseModel):
     """6-DoF World ENU pose schema."""
 
@@ -88,6 +94,18 @@ class SafetySchema(BaseModel):
     geofence_clamped: bool
     deadman_expired: bool
     budget_exhausted: bool
+    motors_armed: bool
+
+
+class BatterySchema(BaseModel):
+    """Simulated onboard LiPo battery sensor telemetry."""
+
+    soc_pct: float
+    voltage_v: float
+    current_a: float
+    remaining_s: float
+    low_warning: bool
+    critical: bool
 
 
 class ArUcoMarkerSchema(BaseModel):
@@ -114,6 +132,7 @@ class TelemetryFrameSchema(BaseModel):
     rangefinder: RangefinderSchema
     teleop_applied: TeleopRequest
     safety: SafetySchema
+    battery: BatterySchema
     aruco_markers: list[ArUcoMarkerSchema]
 
 

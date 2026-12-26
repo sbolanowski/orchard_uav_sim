@@ -6,6 +6,7 @@ from sim_core.config.loader import load_app_config, resolve_default_config_dir
 from sim_core.config.models import (
     AppConfig,
     ArUcoConfig,
+    BatterySensorConfig,
     CameraSpecConfig,
     ConfigurationError,
     DroneConfig,
@@ -28,6 +29,7 @@ from sim_core.config.models import (
 __all__ = [
     "AppConfig",
     "ArUcoConfig",
+    "BatterySensorConfig",
     "CameraSpecConfig",
     "ConfigurationError",
     "DroneConfig",

@@ -35,3 +35,15 @@ rangefinder:
   min_range_m: 0.03
   max_range_m: 10.0
   noise_std_m: 0.015
+
+battery:
+  cell_count: 3
+  full_voltage_v: 12.6
+  nominal_voltage_v: 11.1
+  empty_voltage_v: 9.9
+  low_battery_pct: 25.0
+  critical_battery_pct: 12.0
+  idle_armed_current_a: 4.5
+  hover_current_a: 12.0
+  max_load_extra_current_a: 8.0
+  load_voltage_sag_v: 0.35

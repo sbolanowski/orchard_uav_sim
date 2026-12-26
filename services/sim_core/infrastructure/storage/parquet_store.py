@@ -76,7 +76,11 @@ def _snapshot_to_row(snapshot: TelemetrySnapshot) -> dict[str, object]:
         "cmd_vz": cmd.vz_mps,
         "cmd_yaw_rate": cmd.yaw_rate_radps,
         "estop_active": snapshot.safety.estop_active,
+        "motors_armed": snapshot.safety.motors_armed,
         "geofence_clamped": snapshot.safety.geofence_clamped,
+        "battery_soc_pct": snapshot.battery.soc_pct,
+        "battery_voltage_v": snapshot.battery.voltage_v,
+        "battery_current_a": snapshot.battery.current_a,
         "aruco_count": len(snapshot.aruco_detections),
         "aruco_ids_json": json.dumps([det.marker_id for det in snapshot.aruco_detections]),
     }

@@ -6,6 +6,7 @@ import threading
 import time
 from datetime import UTC, datetime
 
+from sim_core.application.battery_sensor import BatterySensorModel
 from sim_core.application.teleop_safety import TeleopSafetyController
 from sim_core.config.constants import MILLISECONDS_PER_SECOND
 from sim_core.config.models import AppConfig
@@ -74,6 +75,11 @@ class SimulationRuntime:
             geofence_config=config.simulation.geofence,
             timing_config=config.simulation.timing,
         )
+        self._battery = BatterySensorModel(
+            battery_config=config.sensors.battery,
+            teleop_config=config.simulation.teleop,
+            autonomy_budget_s=config.simulation.timing.autonomy_budget_s,
+        )
 
         self._control_lock = threading.Lock()
         self._mailbox_lock = threading.Lock()
@@ -86,16 +92,17 @@ class SimulationRuntime:
         self._requested_cmd: TeleopCommand = TeleopCommand.zero()
         self._last_cmd_monotonic: float = 0.0
         self._estop_active: bool = False
+        self._motors_armed: bool = False
         self._pending_reset: tuple[int, bool] | None = None
         self._pending_recording_toggle: bool | None = None
 
         self._telemetry_seq: int = 0
         self._camera_seq: int = 0
-        self._flight_started: bool = False
-        self._flight_time_s: float = 0.0
         self._latest_aruco: tuple[ArUcoDetection, ...] = ()
         self._prev_geofence_clamped: bool = False
         self._prev_aruco_locked: bool = False
+        self._prev_battery_low: bool = False
+        self._prev_battery_depleted: bool = False
 
         self._latest_telemetry: TelemetrySnapshot | None = None
         self._latest_cameras: CameraBundle | None = None
@@ -114,22 +121,25 @@ class SimulationRuntime:
         rf = self._physics.read_rangefinder()
         if include_cameras:
             self._capture_cameras_internal(state.sim_time_s)
+        elapsed_battery_s = (
+            self._config.simulation.timing.autonomy_budget_s - self._battery.remaining_s
+        )
         safe_cmd, safety, mode = self._safety.evaluate(
             requested=TeleopCommand.zero(),
             state=state,
             now_monotonic_s=time.monotonic(),
             last_command_monotonic_s=0.0,
             estop_active=self._estop_active,
-            flight_time_s=self._flight_time_s,
+            flight_time_s=elapsed_battery_s,
+            motors_armed=self._motors_armed,
         )
+        bat_sample = self._battery.read()
         snapshot = TelemetrySnapshot(
             run_id=self._run_id,
             seq=self._telemetry_seq,
             sim_time_s=state.sim_time_s,
             wall_time_ms=_wall_time_ms(),
-            budget_remaining_s=max(
-                0.0, self._config.simulation.timing.autonomy_budget_s - self._flight_time_s
-            ),
+            budget_remaining_s=bat_sample.remaining_s,
             mode=mode,
             recording=self._recorder.is_recording,
             drone=state,
@@ -138,6 +148,7 @@ class SimulationRuntime:
             teleop_applied=safe_cmd,
             safety=safety,
             aruco_detections=self._latest_aruco,
+            battery=bat_sample,
         )
         with self._mailbox_lock:
             self._latest_telemetry = snapshot
@@ -180,10 +191,55 @@ class SimulationRuntime:
             self._last_cmd_monotonic = time.monotonic()
 
     def trigger_estop(self) -> None:
-        """Latch Emergency Stop immediately."""
+        """Latch Emergency Stop immediately and disarm motors."""
         with self._control_lock:
             self._estop_active = True
+            self._motors_armed = False
             self._requested_cmd = TeleopCommand.zero()
+
+    def set_motors_armed(self, armed: bool) -> bool:
+        """Arm or disarm UAV propulsion motors.
+
+        Motors cannot be armed while Emergency Stop is latched or the battery is depleted.
+        While disarmed, the drone cannot move and the simulated battery does not discharge.
+
+        Args:
+            armed: True to start/arm motors, False to stop/disarm motors.
+
+        Returns:
+            Resulting `motors_armed` state after applying safety checks.
+        """
+        with self._control_lock:
+            if armed:
+                if self._estop_active or self._battery.is_depleted:
+                    self._motors_armed = False
+                    return False
+                if not self._motors_armed:
+                    self._motors_armed = True
+                    self._recorder.record_event(
+                        AuditEvent(
+                            sim_time_s=self._physics.read_drone_state().sim_time_s,
+                            wall_time_ms=_wall_time_ms(),
+                            event_type=EventType.MOTORS_ARMED,
+                            message="Motors armed by operator; battery discharge started.",
+                            payload={"battery_soc_pct": self._battery.read().soc_pct},
+                        )
+                    )
+                return True
+
+            if self._motors_armed:
+                self._motors_armed = False
+                self._requested_cmd = TeleopCommand.zero()
+                self._recorder.record_event(
+                    AuditEvent(
+                        sim_time_s=self._physics.read_drone_state().sim_time_s,
+                        wall_time_ms=_wall_time_ms(),
+                        event_type=EventType.MOTORS_DISARMED,
+                        message="Motors disarmed by operator; battery discharge paused.",
+                        payload={"battery_soc_pct": self._battery.read().soc_pct},
+                    )
+                )
+            return False
 
     def request_reset(self, seed: int | None = None, record_episode: bool = False) -> str:
         """Schedule a deterministic simulation reset on the simulation thread.
@@ -201,6 +257,7 @@ class SimulationRuntime:
             self._seed = next_seed
             self._run_id = next_run_id
             self._estop_active = False
+            self._motors_armed = False
             self._requested_cmd = TeleopCommand.zero()
             self._last_cmd_monotonic = 0.0
             self._pending_reset = (next_seed, record_episode)
@@ -227,25 +284,35 @@ class SimulationRuntime:
             requested = self._requested_cmd
             last_cmd_mono = self._last_cmd_monotonic
             estop = self._estop_active
+            armed = self._motors_armed
             run_id = self._run_id
 
         prev_state = self._physics.read_drone_state()
+        budget_total = self._config.simulation.timing.autonomy_budget_s
+        elapsed_battery_s = budget_total - self._battery.remaining_s
         safe_cmd, safety, mode = self._safety.evaluate(
             requested=requested,
             state=prev_state,
             now_monotonic_s=now_mono,
             last_command_monotonic_s=last_cmd_mono,
             estop_active=estop,
-            flight_time_s=self._flight_time_s,
+            flight_time_s=elapsed_battery_s,
+            motors_armed=armed,
         )
 
-        next_state = self._physics.step(command=safe_cmd, estop_active=safety.estop_active)
-        self._update_flight_clock(
-            prev_sim_time_s=prev_state.sim_time_s,
-            next_sim_time_s=next_state.sim_time_s,
+        propulsion_off = safety.estop_active or not safety.motors_armed or self._battery.is_depleted
+        next_state = self._physics.step(command=safe_cmd, estop_active=propulsion_off)
+        step_dt = max(0.0, next_state.sim_time_s - prev_state.sim_time_s)
+        bat_sample = self._battery.step(
+            dt_s=step_dt,
+            motors_armed=safety.motors_armed,
             altitude_m=next_state.pose.position.z,
             command=safe_cmd,
         )
+        if self._battery.is_depleted and armed:
+            with self._control_lock:
+                self._motors_armed = False
+
         imu = self._physics.read_imu()
         rf = self._physics.read_rangefinder()
 
@@ -255,9 +322,7 @@ class SimulationRuntime:
             seq=self._telemetry_seq,
             sim_time_s=next_state.sim_time_s,
             wall_time_ms=_wall_time_ms(),
-            budget_remaining_s=max(
-                0.0, self._config.simulation.timing.autonomy_budget_s - self._flight_time_s
-            ),
+            budget_remaining_s=bat_sample.remaining_s,
             mode=mode,
             recording=self._recorder.is_recording,
             drone=next_state,
@@ -266,6 +331,7 @@ class SimulationRuntime:
             teleop_applied=safe_cmd,
             safety=safety,
             aruco_detections=self._latest_aruco,
+            battery=bat_sample,
         )
 
         self._record_edge_events(snapshot)
@@ -299,29 +365,8 @@ class SimulationRuntime:
         with self._mailbox_lock:
             return self._last_saved_summary
 
-    def _update_flight_clock(
-        self,
-        prev_sim_time_s: float,
-        next_sim_time_s: float,
-        altitude_m: float,
-        command: TeleopCommand,
-    ) -> None:
-        """Advance the 60 s flight autonomy clock only after flight/takeoff begins."""
-        takeoff_threshold_m = self._config.simulation.drone.spawn_position_m[2] + 0.12
-        has_active_cmd = (
-            abs(command.vx_mps) > 0.0
-            or abs(command.vy_mps) > 0.0
-            or abs(command.vz_mps) > 0.0
-            or abs(command.yaw_rate_radps) > 0.0
-        )
-        if not self._flight_started and (has_active_cmd or altitude_m > takeoff_threshold_m):
-            self._flight_started = True
-        if self._flight_started:
-            step_dt = max(0.0, next_sim_time_s - prev_sim_time_s)
-            self._flight_time_s += step_dt
-
     def _run_physics_loop(self) -> None:
-        """Pure 200 Hz fixed-timestep physics loop isolated from camera rendering."""
+        """Pure 200 Hz fixed-timestep physics & battery loop isolated from camera rendering."""
         timing = self._config.simulation.timing
         dt = timing.physics_dt_s
         max_substeps = timing.max_catchup_substeps
@@ -338,6 +383,7 @@ class SimulationRuntime:
                 requested = self._requested_cmd
                 last_cmd_mono = self._last_cmd_monotonic
                 estop = self._estop_active
+                armed = self._motors_armed
                 run_id = self._run_id
 
             behind_s = now_mono - next_step_wall
@@ -347,26 +393,39 @@ class SimulationRuntime:
             safe_cmd = TeleopCommand.zero()
             safety_out = None
             mode_out = None
+            bat_sample = self._battery.read()
 
             for _ in range(substeps):
                 prev_state = next_state
+                elapsed_battery_s = timing.autonomy_budget_s - self._battery.remaining_s
                 safe_cmd, safety_out, mode_out = self._safety.evaluate(
                     requested=requested,
                     state=prev_state,
                     now_monotonic_s=now_mono,
                     last_command_monotonic_s=last_cmd_mono,
                     estop_active=estop,
-                    flight_time_s=self._flight_time_s,
+                    flight_time_s=elapsed_battery_s,
+                    motors_armed=armed,
+                )
+                propulsion_off = (
+                    safety_out.estop_active
+                    or not safety_out.motors_armed
+                    or self._battery.is_depleted
                 )
                 next_state = self._physics.step(
-                    command=safe_cmd, estop_active=safety_out.estop_active
+                    command=safe_cmd, estop_active=propulsion_off
                 )
-                self._update_flight_clock(
-                    prev_sim_time_s=prev_state.sim_time_s,
-                    next_sim_time_s=next_state.sim_time_s,
+                step_dt = max(0.0, next_state.sim_time_s - prev_state.sim_time_s)
+                bat_sample = self._battery.step(
+                    dt_s=step_dt,
+                    motors_armed=safety_out.motors_armed,
                     altitude_m=next_state.pose.position.z,
                     command=safe_cmd,
                 )
+                if self._battery.is_depleted and armed:
+                    armed = False
+                    with self._control_lock:
+                        self._motors_armed = False
                 next_step_wall += dt
 
             if now_mono - next_step_wall > dt * max_substeps:
@@ -387,9 +446,7 @@ class SimulationRuntime:
                     seq=self._telemetry_seq,
                     sim_time_s=next_state.sim_time_s,
                     wall_time_ms=_wall_time_ms(),
-                    budget_remaining_s=max(
-                        0.0, timing.autonomy_budget_s - self._flight_time_s
-                    ),
+                    budget_remaining_s=bat_sample.remaining_s,
                     mode=mode_out,
                     recording=self._recorder.is_recording,
                     drone=next_state,
@@ -398,6 +455,7 @@ class SimulationRuntime:
                     teleop_applied=safe_cmd,
                     safety=safety_out,
                     aruco_detections=aruco_snapshot,
+                    battery=bat_sample,
                 )
                 self._record_edge_events(snapshot)
                 self._recorder.record_sample(snapshot)
@@ -445,12 +503,13 @@ class SimulationRuntime:
                     self._last_saved_summary = summary
 
             self._physics.reset(seed)
+            self._battery.reset()
             self._telemetry_seq = 0
             self._camera_seq = 0
-            self._flight_started = False
-            self._flight_time_s = 0.0
             self._prev_geofence_clamped = False
             self._prev_aruco_locked = False
+            self._prev_battery_low = False
+            self._prev_battery_depleted = False
             if auto_record:
                 self._start_recording_internal(sim_time_s=0.0)
                 self._recorder.record_event(
@@ -580,3 +639,30 @@ class SimulationRuntime:
                 )
             )
         self._prev_aruco_locked = aruco_locked
+
+        if snapshot.battery.low_warning and not self._prev_battery_low:
+            self._recorder.record_event(
+                AuditEvent(
+                    sim_time_s=snapshot.sim_time_s,
+                    wall_time_ms=snapshot.wall_time_ms,
+                    event_type=EventType.BATTERY_LOW,
+                    message="Battery reached low warning threshold.",
+                    payload={
+                        "soc_pct": snapshot.battery.soc_pct,
+                        "voltage_v": snapshot.battery.voltage_v,
+                    },
+                )
+            )
+        self._prev_battery_low = snapshot.battery.low_warning
+
+        depleted = snapshot.battery.remaining_s <= 0.0
+        if depleted and not self._prev_battery_depleted:
+            self._recorder.record_event(
+                AuditEvent(
+                    sim_time_s=snapshot.sim_time_s,
+                    wall_time_ms=snapshot.wall_time_ms,
+                    event_type=EventType.BATTERY_DEPLETED,
+                    message="Battery depleted (0%); motors disarmed.",
+                )
+            )
+        self._prev_battery_depleted = depleted

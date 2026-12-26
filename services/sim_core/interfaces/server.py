@@ -47,6 +47,12 @@ class InternalRecordingRequest(BaseModel):
     enabled: bool
 
 
+class InternalArmRequest(BaseModel):
+    """Request payload to arm or disarm UAV propulsion motors."""
+
+    armed: bool
+
+
 def _resolve_artifacts_dir() -> Path:
     """Resolve the writable artifacts directory from environment or repository root."""
     env_dir = os.environ.get(DEFAULT_ARTIFACTS_DIR_ENV)
@@ -124,7 +130,13 @@ def create_sim_core_app() -> FastAPI:
     def trigger_estop() -> dict[str, object]:
         """Immediately latch Emergency Stop."""
         runtime_holder["runtime"].trigger_estop()
-        return {"estop_active": True}
+        return {"estop_active": True, "motors_armed": False}
+
+    @app.post("/internal/arm")
+    def set_motors_armed(payload: InternalArmRequest) -> dict[str, object]:
+        """Arm or disarm UAV propulsion motors."""
+        resulting = runtime_holder["runtime"].set_motors_armed(payload.armed)
+        return {"motors_armed": resulting}
 
     @app.post("/internal/reset")
     def reset_simulation(payload: InternalResetRequest) -> dict[str, object]:

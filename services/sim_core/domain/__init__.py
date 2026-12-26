@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from sim_core.domain.entities import (
     AuditEvent,
+    BatterySample,
     CameraBundle,
     CameraFrame,
     DroneState,
@@ -40,6 +41,7 @@ __all__ = [
     "ArUcoDetection",
     "ArUcoDetectorPort",
     "AuditEvent",
+    "BatterySample",
     "CameraBundle",
     "CameraFrame",
     "CameraId",
