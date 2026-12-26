@@ -141,10 +141,15 @@ Validate Clean Architecture portability via opt-in external robotics profiles: P
 | :---: | :---: |
 | ![Sensors and Cams](assets/screenshots/03_sensors_and_cams.png) | ![Replay and Audit](assets/screenshots/04_replay_and_audit.png) |
 
-#### Planned Flight Demo Videos (`Takeoff to 3.0 m -> 360° Circular Orbit -> Return & Land`)
+#### Planned Flight Demos (`Takeoff to 3.0 m -> 360° Circular Orbit -> Return & Land`)
 
-- **Digital Twin (Follow Drone mode):** [Watch `flight_digital_twin_follow.mp4`](assets/videos/flight_digital_twin_follow.mp4) (`1440×900`, H.264, `31 s`)
-- **Sensors & Cams (Dual Cams, ArUco Lock & Live Telemetry):** [Watch `flight_sensors_and_cams.mp4`](assets/videos/flight_sensors_and_cams.mp4) (`1440×900`, H.264, `30 s`)
+**Digital Twin — Follow Drone Mode**
+
+![Digital Twin Follow Drone Flight](assets/gifs/flight_digital_twin_follow.gif)
+
+**Sensors & Cams — Dual Cameras, ArUco Lock & Live Telemetry**
+
+![Sensors and Cams Flight](assets/gifs/flight_sensors_and_cams.gif)
 
 ---
 
