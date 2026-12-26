@@ -1,7 +1,7 @@
 .PHONY: help lint typecheck test test-unit up-phase0 up-replay down logs smoke
 
 help:
-	@echo "CitrusGuard-Sim targets:"
+	@echo "orchard_uav_sim targets:"
 	@echo "  make lint        Run ruff linter and format check"
 	@echo "  make typecheck   Run mypy static type check"
 	@echo "  make test        Run all pytest suites"
@@ -9,10 +9,10 @@ help:
 	@echo "  make up-phase0   Build and start Phase 0 stack (sim_core + api + web)"
 	@echo "  make up-replay   Start zero-MuJoCo replay stack (api + web)"
 	@echo "  make down        Stop all compose services"
-	@echo "  make smoke       Run Phase 0 end-to-end smoke test against running stack"
+	@echo "  make logs        Follow Phase 0 container logs"
 
 lint:
-	uv run ruff check services tests scripts
+	uv run ruff check services tests
 
 typecheck:
 	uv run mypy services/sim_core services/api

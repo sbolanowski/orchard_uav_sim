@@ -19,10 +19,17 @@ services/web/.next/
 services/web/out/
 services/web/*.tsbuildinfo
 
-# Environment & OS
+# Environment, lockfiles & OS
 .env
 .DS_Store
 *.log
+uv.lock
+.vscode/
+.idea/
+
+# Private internal documentation & helper scripts
+docs/
+scripts/
 
 # Generated runtime artifacts (keep sample replay & directory marker)
 artifacts/generated/
