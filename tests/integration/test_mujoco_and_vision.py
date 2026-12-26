@@ -1,0 +1,87 @@
+"""Integration tests for MuJoCo physics stepping, dual cameras, and 4-ArUco detection."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from sim_core.config import load_app_config
+from sim_core.domain import CameraId, TeleopCommand
+from sim_core.infrastructure.mujoco import MuJoCoPhysicsEngine
+from sim_core.infrastructure.vision import OpenCvArUcoDetector
+
+
+def test_mujoco_takeoff_hover_and_four_aruco_detection(tmp_path: Path) -> None:
+    """Drone climbs above the pad under teleop and detects all 4 ArUco corner markers."""
+    config = load_app_config()
+    engine = MuJoCoPhysicsEngine(config=config, artifacts_dir=tmp_path)
+    detector = OpenCvArUcoDetector(
+        aruco_config=config.sensors.aruco,
+        jpeg_quality=config.simulation.transport.jpeg_quality,
+    )
+
+    try:
+        initial = engine.read_drone_state()
+        assert initial.pose.position.z == pytest.approx(
+            config.simulation.drone.spawn_position_m[2], abs=0.02
+        )
+
+        # Climb straight up for 1.8 seconds so all 4 corner markers enter downward FOV
+        steps = int(1.8 / config.simulation.timing.physics_dt_s)
+        climb_cmd = TeleopCommand(vx_mps=0.0, vy_mps=0.0, vz_mps=1.0, yaw_rate_radps=0.0)
+        for _ in range(steps):
+            engine.step(climb_cmd, estop_active=False)
+
+        # Hover briefly to stabilize attitude
+        hover_steps = int(0.4 / config.simulation.timing.physics_dt_s)
+        for _ in range(hover_steps):
+            engine.step(TeleopCommand.zero(), estop_active=False)
+
+        state = engine.read_drone_state()
+        assert state.pose.position.z > 1.2
+
+        rf = engine.read_rangefinder()
+        assert rf.valid
+        assert rf.distance_m > 1.0
+
+        imu = engine.read_imu()
+        assert imu.linear_acceleration.z > 5.0
+
+        front_rgb, fw, fh = engine.render_camera_rgb(CameraId.FRONT)
+        front_jpeg = detector.encode_jpeg(front_rgb, fw, fh)
+        assert len(front_jpeg) > 1000
+
+        down_rgb, dw, dh = engine.render_camera_rgb(CameraId.DOWNWARD)
+        detections, down_jpeg = detector.detect_and_annotate_jpeg(down_rgb, dw, dh)
+        assert len(down_jpeg) > 1000
+
+        detected_ids = {det.marker_id for det in detections}
+        expected_ids = set(config.sensors.aruco.marker_ids)
+        assert detected_ids == expected_ids, (
+            f"Expected all 4 ArUco markers {expected_ids}, detected {detected_ids} "
+            f"at altitude {state.pose.position.z:.2f}m"
+        )
+    finally:
+        engine.close()
+
+
+def test_mujoco_estop_cuts_thrust_and_descends(tmp_path: Path) -> None:
+    """Engaging E-Stop cuts propulsion and causes the airborne drone to drop."""
+    config = load_app_config()
+    engine = MuJoCoPhysicsEngine(config=config, artifacts_dir=tmp_path)
+    try:
+        climb_steps = int(1.0 / config.simulation.timing.physics_dt_s)
+        for _ in range(climb_steps):
+            engine.step(TeleopCommand(vz_mps=1.2), estop_active=False)
+        peak_z = engine.read_drone_state().pose.position.z
+        assert peak_z > 0.7
+
+        drop_steps = int(0.5 / config.simulation.timing.physics_dt_s)
+        for _ in range(drop_steps):
+            engine.step(TeleopCommand(vz_mps=1.2), estop_active=True)
+
+        after_estop_z = engine.read_drone_state().pose.position.z
+        assert after_estop_z < peak_z - 0.3
+    finally:
+        engine.close()
