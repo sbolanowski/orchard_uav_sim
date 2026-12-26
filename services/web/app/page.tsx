@@ -112,6 +112,9 @@ export default function CockpitPage() {
                 telemetry={activeTelemetry}
                 config={live.config}
                 trail={live.liveHistory}
+                cameras={live.cameras}
+                expectedMarkerIds={expectedMarkers}
+                showCameraPipControls={!live.isReplayOnly}
               />
             </div>
 

@@ -16,12 +16,12 @@ interface MiniChartProps {
   minSpan?: number;
 }
 
-const CHART_WIDTH = 320;
-const CHART_HEIGHT = 104;
-const PLOT_LEFT = 46;
-const PLOT_RIGHT = 314;
-const PLOT_TOP = 10;
-const PLOT_BOTTOM = 94;
+const CHART_WIDTH = 300;
+const CHART_HEIGHT = 100;
+const PLOT_LEFT = 2;
+const PLOT_RIGHT = 298;
+const PLOT_TOP = 4;
+const PLOT_BOTTOM = 96;
 
 // Standard robotics RGB axis color convention (X=Red, Y=Green, Z=Blue)
 const AXIS_X_RED = "#f87171";
@@ -68,57 +68,58 @@ function SparklineChart({ title, unit, series, minSpan = 1.0 }: MiniChartProps) 
         <span className="text-[9.5px] font-bold text-emerald-300/65">({unit})</span>
       </div>
 
-      <svg
-        viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
-        className="my-1 min-h-0 w-full flex-1 overflow-visible"
-        preserveAspectRatio="none"
-      >
-        {/* Left Y-Axis Spine */}
-        <line
-          x1={PLOT_LEFT}
-          y1={PLOT_TOP}
-          x2={PLOT_LEFT}
-          y2={PLOT_BOTTOM}
-          stroke="rgba(110, 231, 183, 0.3)"
-          strokeWidth={1}
-        />
+      <div className="my-1 flex min-h-0 flex-1 items-stretch gap-1">
+        {/* Crisp non-stretched HTML Y-Axis labels (half visual height, zero SVG distortion) */}
+        <div className="flex w-7 shrink-0 flex-col justify-between py-0.5 text-right text-[7.5px] font-semibold leading-none tabular-nums text-emerald-300/70">
+          {yTicks.map((tick, idx) => (
+            <span key={idx}>{tick.value.toFixed(1)}</span>
+          ))}
+        </div>
 
-        {/* Y-Axis Ticks, Units & Horizontal Gridlines */}
-        {yTicks.map((tick, idx) => (
-          <g key={idx}>
+        <svg
+          viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
+          className="min-h-0 min-w-0 flex-1"
+          preserveAspectRatio="none"
+        >
+          {/* Left Y-Axis Spine */}
+          <line
+            x1={PLOT_LEFT}
+            y1={PLOT_TOP}
+            x2={PLOT_LEFT}
+            y2={PLOT_BOTTOM}
+            stroke="rgba(110, 231, 183, 0.3)"
+            strokeWidth={1}
+            vectorEffect="non-scaling-stroke"
+          />
+
+          {/* Horizontal Gridlines */}
+          {yTicks.map((tick, idx) => (
             <line
-              x1={PLOT_LEFT - 3}
+              key={idx}
+              x1={PLOT_LEFT}
               y1={tick.y}
               x2={PLOT_RIGHT}
               y2={tick.y}
               stroke="rgba(110, 231, 183, 0.14)"
               strokeDasharray="3 3"
               strokeWidth={1}
+              vectorEffect="non-scaling-stroke"
             />
-            <text
-              x={PLOT_LEFT - 5}
-              y={tick.y + 3}
-              textAnchor="end"
-              fill="rgba(110, 231, 183, 0.72)"
-              fontSize="8.5"
-              fontWeight="600"
-            >
-              {tick.value.toFixed(1)}
-            </text>
-          </g>
-        ))}
+          ))}
 
-        {/* Data Series Curves */}
-        {series.map((s) => (
-          <polyline
-            key={s.label}
-            fill="none"
-            stroke={s.color}
-            strokeWidth={1.8}
-            points={toPoints(s.values)}
-          />
-        ))}
-      </svg>
+          {/* Data Series Curves */}
+          {series.map((s) => (
+            <polyline
+              key={s.label}
+              fill="none"
+              stroke={s.color}
+              strokeWidth={1.8}
+              vectorEffect="non-scaling-stroke"
+              points={toPoints(s.values)}
+            />
+          ))}
+        </svg>
+      </div>
 
       <div className="flex flex-wrap gap-2.5 text-[9.5px]">
         {series.map((s) => {

@@ -4,8 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
+import { DigitalTwinCamPip } from "@/components/cameras/DigitalTwinCamPip";
 import { TRAIL_MAX_POINTS, VIEWPORT_DEFAULTS } from "@/lib/constants";
-import type { PublicConfig, TelemetryFrame, TreePlacementConfig } from "@/lib/contracts";
+import type {
+  CameraBundle,
+  PublicConfig,
+  TelemetryFrame,
+  TreePlacementConfig,
+} from "@/lib/contracts";
 
 export type CameraMode = "orbit" | "follow" | "pad" | "top";
 
@@ -13,6 +19,9 @@ interface DroneViewport3DProps {
   telemetry: TelemetryFrame | null;
   config: PublicConfig | null;
   trail: TelemetryFrame[];
+  cameras?: CameraBundle | null;
+  expectedMarkerIds?: number[];
+  showCameraPipControls?: boolean;
   className?: string;
 }
 
@@ -214,6 +223,9 @@ export function DroneViewport3D({
   telemetry,
   config,
   trail,
+  cameras = null,
+  expectedMarkerIds = [0, 1, 2, 3],
+  showCameraPipControls = false,
   className = "h-full",
 }: DroneViewport3DProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -524,7 +536,12 @@ export function DroneViewport3D({
           ))}
         </div>
       </div>
-      <div ref={containerRef} className="relative min-h-0 flex-1 cursor-grab active:cursor-grabbing" />
+      <div className="relative min-h-0 flex-1">
+        <div ref={containerRef} className="h-full w-full cursor-grab active:cursor-grabbing" />
+        {showCameraPipControls && (
+          <DigitalTwinCamPip cameras={cameras} expectedMarkerIds={expectedMarkerIds} />
+        )}
+      </div>
     </section>
   );
 }
