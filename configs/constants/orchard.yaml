@@ -1,8 +1,8 @@
-# Landing pad geometry and mini-orchard bounds (trees & lemons enabled in Phase 2+).
+# Landing pad geometry, Phase 0 showcase citrus trees, and mini-orchard bounds.
 
 ground:
-  half_extent_m: 18.0
-  checker_repeat: 18
+  half_extent_m: 20.0
+  checker_repeat: 20
 
 landing_pad:
   size_m: 1.20
@@ -16,6 +16,49 @@ landing_pad:
   crosshair_thickness_ratio: 0.012
   landing_tolerance_radius_m: 0.25
 
+# Realistic citrus trees positioned around the arena for Phase 0 visual parallax and orchard feel
+phase0_trees:
+  - tree_id: "citrus_01"
+    x_m: 4.2
+    y_m: 2.4
+    trunk_height_m: 1.15
+    trunk_radius_m: 0.11
+    canopy_radius_m: 0.92
+    lemon_count: 4
+    rotation_rad: 0.35
+  - tree_id: "citrus_02"
+    x_m: 4.6
+    y_m: -2.2
+    trunk_height_m: 1.05
+    trunk_radius_m: 0.10
+    canopy_radius_m: 0.85
+    lemon_count: 5
+    rotation_rad: 1.60
+  - tree_id: "citrus_03"
+    x_m: -3.8
+    y_m: 3.1
+    trunk_height_m: 1.25
+    trunk_radius_m: 0.12
+    canopy_radius_m: 0.98
+    lemon_count: 4
+    rotation_rad: 2.75
+  - tree_id: "citrus_04"
+    x_m: -4.1
+    y_m: -2.8
+    trunk_height_m: 1.10
+    trunk_radius_m: 0.105
+    canopy_radius_m: 0.88
+    lemon_count: 3
+    rotation_rad: 4.10
+  - tree_id: "citrus_05"
+    x_m: 5.8
+    y_m: 0.1
+    trunk_height_m: 1.20
+    trunk_radius_m: 0.115
+    canopy_radius_m: 0.95
+    lemon_count: 5
+    rotation_rad: 5.20
+
 orchard:
   enabled: false
   min_trees: 4
@@ -23,4 +66,4 @@ orchard:
   min_lemons_per_tree: 3
   max_lemons_per_tree: 5
   pad_exclusion_radius_m: 2.6
-  lemon_radius_m: 0.045
+  lemon_radius_m: 0.055

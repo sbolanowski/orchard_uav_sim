@@ -6,19 +6,39 @@ import math
 from pathlib import Path
 from typing import Final
 
-from sim_core.config.models import AppConfig
+from sim_core.config.models import AppConfig, TreePlacementConfig
 
 _ARM_DIAGONAL_FACTOR: Final[float] = math.sqrt(0.5)
 _ARM_HALF_WIDTH_M: Final[float] = 0.014
 _ARM_HALF_HEIGHT_M: Final[float] = 0.010
 _CAMERA_MARKER_RADIUS_M: Final[float] = 0.018
-_LANDMARK_HEIGHT_M: Final[float] = 1.4
-_LANDMARK_RADIUS_M: Final[float] = 0.06
-_LANDMARK_OFFSET_RATIO: Final[float] = 0.62
 _DEGREES_TO_RADIANS: Final[float] = math.pi / 180.0
 _MIN_OFFSCREEN_BUFFER_PX: Final[int] = 640
-_FRONT_ROTOR_RGBA: Final[str] = "0.12 0.78 0.92 0.85"
-_REAR_ROTOR_RGBA: Final[str] = "0.92 0.35 0.25 0.85"
+_FRONT_ROTOR_RGBA: Final[str] = "0.12 0.82 0.96 0.85"
+_REAR_ROTOR_RGBA: Final[str] = "0.94 0.35 0.25 0.85"
+
+# Multi-lobe organic citrus canopy layout: (dx_ratio, dy_ratio, dz_ratio, r_ratio, material)
+_CANOPY_LOBES: Final[tuple[tuple[float, float, float, float, str], ...]] = (
+    (0.00, 0.00, 0.22, 0.62, "canopy_dark_mat"),
+    (0.46, 0.14, 0.06, 0.50, "canopy_mid_mat"),
+    (-0.44, 0.20, 0.10, 0.52, "canopy_mid_mat"),
+    (0.16, -0.48, 0.08, 0.48, "canopy_dark_mat"),
+    (-0.22, -0.42, 0.24, 0.46, "canopy_mid_mat"),
+    (0.32, 0.36, 0.44, 0.44, "canopy_light_mat"),
+    (-0.28, 0.32, 0.48, 0.42, "canopy_light_mat"),
+    (0.04, -0.08, 0.64, 0.44, "canopy_light_mat"),
+)
+
+# Primary branch offsets radiating from upper trunk into canopy
+_BRANCH_ANGLES_RAD: Final[tuple[float, ...]] = (0.2, 2.3, 4.3)
+_BRANCH_TILT_RAD: Final[float] = 0.52
+_BRANCH_LENGTH_RATIO: Final[float] = 0.55
+_BRANCH_RADIUS_RATIO: Final[float] = 0.45
+_SOIL_DISK_RADIUS_RATIO: Final[float] = 0.72
+_SOIL_DISK_HEIGHT_M: Final[float] = 0.02
+_LEMON_RING_RADIUS_RATIO: Final[float] = 0.84
+_LEMON_RING_HEIGHT_RATIO: Final[float] = 0.22
+_LEMON_VERTICAL_VARIATION: Final[float] = 0.24
 
 
 def _rotor_geom_xml(
@@ -39,24 +59,106 @@ def _rotor_geom_xml(
     )
 
 
-def _post_body_xml(name: str, x: float, y: float, half_z: float) -> str:
-    """Build a perimeter visual reference bollard body for front-camera depth parallax."""
-    cap_z = half_z + 0.18
-    return (
-        f'    <body name="{name}" pos="{x:.2f} {y:.2f} {half_z:.2f}">\n'
-        f'      <geom type="cylinder" size="{_LANDMARK_RADIUS_M:.3f} {half_z:.3f}" '
-        f'material="post_mat"/>\n'
-        f'      <geom type="sphere" pos="0 0 {cap_z:.3f}" size="0.24" material="post_cap_mat"/>\n'
-        f"    </body>"
+def _citrus_tree_body_xml(tree: TreePlacementConfig, lemon_radius_m: float) -> str:
+    """Build a realistic multi-layered procedural citrus tree MJCF body.
+
+    Includes an earthy soil mulch base, tapered bark trunk, three primary limbs,
+    eight overlapping multi-tone foliage crown clusters, and bright yellow lemons.
+
+    Args:
+        tree: Configured position, trunk, canopy, and lemon parameters.
+        lemon_radius_m: Radius of each spherical lemon in meters.
+
+    Returns:
+        Formatted MJCF `<body>...</body>` XML fragment.
+    """
+    th = tree.trunk_height_m
+    tr = tree.trunk_radius_m
+    cr = tree.canopy_radius_m
+    rot = tree.rotation_rad
+    cos_r = math.cos(rot)
+    sin_r = math.sin(rot)
+
+    lines: list[str] = [f'    <body name="{tree.tree_id}" pos="{tree.x_m:.3f} {tree.y_m:.3f} 0">']
+
+    # Soil mulch mound around tree roots
+    soil_r = cr * _SOIL_DISK_RADIUS_RATIO
+    lines.append(
+        f'      <geom name="{tree.tree_id}_soil" type="cylinder" '
+        f'pos="0 0 {_SOIL_DISK_HEIGHT_M * 0.5:.3f}" '
+        f'size="{soil_r:.3f} {_SOIL_DISK_HEIGHT_M * 0.5:.3f}" '
+        'material="soil_mat" contype="0" conaffinity="0"/>'
     )
+
+    # Root flare & main bark trunk
+    lines.append(
+        f'      <geom name="{tree.tree_id}_root" type="cylinder" '
+        f'pos="0 0 0.12" size="{tr * 1.45:.3f} 0.12" material="bark_dark_mat"/>'
+    )
+    lines.append(
+        f'      <geom name="{tree.tree_id}_trunk" type="capsule" '
+        f'fromto="0 0 0.08 {0.04 * cos_r:.3f} {0.04 * sin_r:.3f} {th:.3f}" '
+        f'size="{tr:.3f}" material="bark_mat"/>'
+    )
+
+    # Three angled primary limbs entering the foliage crown
+    branch_start_z = th * 0.78
+    branch_len = cr * _BRANCH_LENGTH_RATIO
+    branch_r = tr * _BRANCH_RADIUS_RATIO
+    for idx, base_angle in enumerate(_BRANCH_ANGLES_RAD):
+        ang = base_angle + rot
+        bx = math.cos(ang) * branch_len * math.sin(_BRANCH_TILT_RAD)
+        by = math.sin(ang) * branch_len * math.sin(_BRANCH_TILT_RAD)
+        bz = branch_start_z + branch_len * math.cos(_BRANCH_TILT_RAD)
+        lines.append(
+            f'      <geom name="{tree.tree_id}_limb_{idx}" type="capsule" '
+            f'fromto="0 0 {branch_start_z:.3f} {bx:.3f} {by:.3f} {bz:.3f}" '
+            f'size="{branch_r:.3f}" material="bark_mat" contype="0" conaffinity="0"/>'
+        )
+
+    # Multi-layered botanical foliage lobes
+    canopy_base_z = th + cr * 0.25
+    for idx, (dx_r, dy_r, dz_r, rad_r, mat_name) in enumerate(_CANOPY_LOBES):
+        lx = (dx_r * cos_r - dy_r * sin_r) * cr
+        ly = (dx_r * sin_r + dy_r * cos_r) * cr
+        lz = canopy_base_z + dz_r * cr
+        lr = rad_r * cr
+        lines.append(
+            f'      <geom name="{tree.tree_id}_leaf_{idx}" type="ellipsoid" '
+            f'pos="{lx:.3f} {ly:.3f} {lz:.3f}" '
+            f'size="{lr * 1.08:.3f} {lr * 0.96:.3f} {lr * 0.86:.3f}" '
+            f'material="{mat_name}" contype="0" conaffinity="0"/>'
+        )
+
+    # Hanging citrus lemons distributed around the visible outer crown
+    if tree.lemon_count > 0:
+        for idx in range(tree.lemon_count):
+            ang = rot + (2.0 * math.pi * idx) / tree.lemon_count + 0.4
+            ring_r = cr * _LEMON_RING_RADIUS_RATIO
+            lx = math.cos(ang) * ring_r
+            ly = math.sin(ang) * ring_r
+            lz = (
+                canopy_base_z
+                + cr * _LEMON_RING_HEIGHT_RATIO
+                + math.sin(ang * 2.0) * cr * _LEMON_VERTICAL_VARIATION
+            )
+            lines.append(
+                f'      <geom name="{tree.tree_id}_lemon_{idx}" type="ellipsoid" '
+                f'pos="{lx:.3f} {ly:.3f} {lz:.3f}" '
+                f'size="{lemon_radius_m:.3f} {lemon_radius_m:.3f} {lemon_radius_m * 1.25:.3f}" '
+                'material="lemon_mat" contype="0" conaffinity="0"/>'
+            )
+
+    lines.append("    </body>")
+    return "\n".join(lines)
 
 
 def build_phase0_mjcf_xml(config: AppConfig, pad_texture_path: Path) -> str:
     """Generate the Phase 0 MuJoCo MJCF XML document from typed configuration.
 
-    Constructs the ground plane, 4-ArUco textured landing pad, perimeter visual
-    reference posts (providing front-camera motion parallax), and quadrotor body
-    with dual cameras, IMU site, and 1D downward rangefinder.
+    Constructs the orchard ground, 4-ArUco textured landing pad, realistic multi-layer
+    citrus trees with hanging lemons, and quadrotor body with dual cameras, IMU site,
+    and 1D downward rangefinder.
 
     Args:
         config: Complete validated application configuration.
@@ -99,17 +201,9 @@ def build_phase0_mjcf_xml(config: AppConfig, pad_texture_path: Path) -> str:
     fx, fy, fz = front_cam.mount_position_m
     dx, dy, dz = down_cam.mount_position_m
 
-    post_x = sim.geofence.max_x_m * _LANDMARK_OFFSET_RATIO
-    post_y = sim.geofence.max_y_m * _LANDMARK_OFFSET_RATIO
-    post_half_z = _LANDMARK_HEIGHT_M * 0.5
-
-    posts_xml = "\n".join(
-        [
-            _post_body_xml("ref_post_ne", post_x, post_y, post_half_z),
-            _post_body_xml("ref_post_nw", -post_x, post_y, post_half_z),
-            _post_body_xml("ref_post_se", post_x, -post_y, post_half_z),
-            _post_body_xml("ref_post_sw", -post_x, -post_y, post_half_z),
-        ]
+    trees_xml = "\n".join(
+        _citrus_tree_body_xml(tree, world.orchard.lemon_radius_m)
+        for tree in world.phase0_trees
     )
 
     rotor_specs = (
@@ -135,35 +229,43 @@ def build_phase0_mjcf_xml(config: AppConfig, pad_texture_path: Path) -> str:
         f'  <option timestep="{dt:.6f}" gravity="0 0 {-gravity:.4f}" integrator="RK4"/>\n\n'
         "  <visual>\n"
         f'    <global offwidth="{offwidth}" offheight="{offheight}"/>\n'
-        '    <headlight diffuse="0.75 0.75 0.75" ambient="0.35 0.35 0.35" '
-        'specular="0.15 0.15 0.15"/>\n'
-        '    <rgba haze="0.82 0.90 0.96 1"/>\n'
+        '    <headlight diffuse="0.72 0.74 0.72" ambient="0.38 0.40 0.42" '
+        'specular="0.12 0.12 0.12"/>\n'
+        '    <rgba haze="0.76 0.87 0.95 1"/>\n'
         "  </visual>\n\n"
         "  <asset>\n"
-        '    <texture type="skybox" builtin="gradient" rgb1="0.45 0.68 0.92" '
-        'rgb2="0.85 0.92 0.98" width="256" height="256"/>\n'
+        '    <texture type="skybox" builtin="gradient" rgb1="0.32 0.58 0.88" '
+        'rgb2="0.82 0.90 0.97" width="256" height="256"/>\n'
         '    <texture name="ground_tex" type="2d" builtin="checker" '
-        'rgb1="0.28 0.38 0.24" rgb2="0.24 0.33 0.21" width="512" height="512"/>\n'
+        'rgb1="0.29 0.40 0.21" rgb2="0.25 0.35 0.18" width="512" height="512"/>\n'
         f'    <material name="ground_mat" texture="ground_tex" '
-        f'texrepeat="{checker_rep} {checker_rep}" reflectance="0.05"/>\n'
+        f'texrepeat="{checker_rep} {checker_rep}" reflectance="0.03"/>\n'
         f'    <texture name="aruco_pad_tex" type="2d" file="{tex_posix}"/>\n'
         '    <material name="aruco_pad_mat" texture="aruco_pad_tex" '
         'texuniform="false" texrepeat="1 1" reflectance="0.02"/>\n'
         '    <material name="chassis_mat" rgba="0.14 0.18 0.25 1.0" '
         'specular="0.4" shininess="0.5"/>\n'
         '    <material name="arm_mat" rgba="0.28 0.33 0.42 1.0"/>\n'
-        '    <material name="post_mat" rgba="0.88 0.56 0.14 1.0"/>\n'
-        '    <material name="post_cap_mat" rgba="0.16 0.58 0.32 1.0"/>\n'
+        '    <material name="soil_mat" rgba="0.32 0.23 0.15 1.0" roughness="0.95"/>\n'
+        '    <material name="bark_dark_mat" rgba="0.26 0.18 0.12 1.0" roughness="0.9"/>\n'
+        '    <material name="bark_mat" rgba="0.38 0.27 0.18 1.0" roughness="0.88"/>\n'
+        '    <material name="canopy_dark_mat" rgba="0.11 0.32 0.13 1.0" roughness="0.82"/>\n'
+        '    <material name="canopy_mid_mat" rgba="0.16 0.44 0.18 1.0" roughness="0.78"/>\n'
+        '    <material name="canopy_light_mat" rgba="0.24 0.56 0.22 1.0" roughness="0.72"/>\n'
+        '    <material name="lemon_mat" rgba="0.98 0.86 0.12 1.0" '
+        'specular="0.45" shininess="0.6"/>\n'
         "  </asset>\n\n"
         "  <worldbody>\n"
-        '    <light name="sun_light" directional="true" pos="4 4 12" dir="-0.2 -0.2 -1" '
-        'diffuse="0.9 0.9 0.85" specular="0.2 0.2 0.2"/>\n'
+        '    <light name="sun_light" directional="true" pos="6 5 14" dir="-0.35 -0.25 -1" '
+        'diffuse="0.95 0.92 0.84" specular="0.25 0.25 0.20"/>\n'
+        '    <light name="fill_light" directional="true" pos="-8 -6 10" dir="0.4 0.3 -0.8" '
+        'diffuse="0.28 0.34 0.42" specular="0.0 0.0 0.0"/>\n'
         f'    <geom name="ground" type="plane" pos="0 0 0" '
         f'size="{ground_half:.2f} {ground_half:.2f} 0.1" material="ground_mat"/>\n\n'
         f'    <body name="landing_pad" pos="{pad_cx:.4f} {pad_cy:.4f} {pad_cz:.4f}">\n'
         f'      <geom name="pad_geom" type="box" size="{pad_size}" material="aruco_pad_mat"/>\n'
         "    </body>\n\n"
-        f"{posts_xml}\n\n"
+        f"{trees_xml}\n\n"
         f'    <body name="drone" pos="{spawn_x:.4f} {spawn_y:.4f} {spawn_z:.4f}">\n'
         '      <freejoint name="drone_freejoint"/>\n'
         f'      <inertial pos="0 0 0" mass="{drone_mass:.4f}" diaginertia="0.018 0.018 0.032"/>\n'

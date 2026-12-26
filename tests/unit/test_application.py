@@ -299,6 +299,29 @@ def test_simulation_runtime_sync_step_and_recording_lifecycle() -> None:
     assert len(replay_svc.list_episodes()) == 1
 
 
+def test_flight_budget_does_not_drain_while_idle_on_pad() -> None:
+    """Autonomy budget remains full while parked idle before takeoff, allowing Space climb."""
+    config = load_app_config()
+    physics = FakePhysicsEngine()
+    detector = FakeArUcoDetector()
+    store = FakeEpisodeStore()
+
+    runtime = SimulationRuntime(config=config, physics=physics, detector=detector, recorder=store)
+    # Simulate container sitting idle for 120 seconds before user presses Space
+    physics._time = 120.0
+    idle_snap = runtime.step_once_sync(now_monotonic_s=200.0)
+    assert idle_snap.budget_remaining_s == pytest.approx(config.simulation.timing.autonomy_budget_s)
+    assert not idle_snap.safety.budget_exhausted
+
+    # Now press Space (vz > 0): takeoff must succeed cleanly!
+    runtime.set_teleop(TeleopCommand(vz_mps=1.5))
+    runtime._last_cmd_monotonic = 200.05
+    takeoff_snap = runtime.step_once_sync(now_monotonic_s=200.05)
+    assert takeoff_snap.teleop_applied.vz_mps == pytest.approx(1.5)
+    assert not takeoff_snap.safety.budget_exhausted
+    assert takeoff_snap.drone.pose.position.z > idle_snap.drone.pose.position.z
+
+
 def test_application_layer_has_zero_framework_imports() -> None:
     """Clean Architecture check: application layer never imports MuJoCo, OpenCV, or FastAPI."""
     app_dir = Path(__file__).resolve().parents[2] / "services" / "sim_core" / "application"

@@ -6,6 +6,7 @@ lightweight with zero simulation compute.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -13,6 +14,7 @@ from pathlib import Path
 from typing import Final
 
 import httpx
+import websockets
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -146,6 +148,7 @@ def create_api_app(
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
+        max_age=3600,
     )
 
     # Expose hubs on app state for testing and observability
@@ -296,6 +299,41 @@ def create_api_app(
             return
         finally:
             camera_hub.unsubscribe(queue)
+
+    @app.websocket("/ws/teleop")
+    async def ws_teleop(websocket: WebSocket) -> None:
+        """Low-latency bidirectional teleop proxy directly to `sim_core` WebSocket."""
+        await websocket.accept()
+        if resolved_mode != SIM_MODE_LIVE:
+            await websocket.close(code=1008, reason="Teleop unavailable in replay mode")
+            return
+
+        upstream_url = _http_to_ws_url(resolved_sim_url, "/internal/ws/teleop")
+        try:
+            async with websockets.connect(upstream_url, ping_interval=15.0) as upstream:
+                async def _client_to_upstream() -> None:
+                    while True:
+                        msg = await websocket.receive_text()
+                        await upstream.send(msg)
+
+                async def _upstream_to_client() -> None:
+                    async for ack in upstream:
+                        if isinstance(ack, bytes):
+                            await websocket.send_text(ack.decode("utf-8"))
+                        else:
+                            await websocket.send_text(ack)
+
+                c2u = asyncio.create_task(_client_to_upstream())
+                u2c = asyncio.create_task(_upstream_to_client())
+                done, pending = await asyncio.wait(
+                    {c2u, u2c}, return_when=asyncio.FIRST_COMPLETED
+                )
+                for task in pending:
+                    task.cancel()
+                for task in done:
+                    _ = task.exception()
+        except (WebSocketDisconnect, Exception):
+            return
 
     return app
 

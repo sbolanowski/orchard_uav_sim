@@ -90,6 +90,8 @@ class SimulationRuntime:
 
         self._telemetry_seq: int = 0
         self._camera_seq: int = 0
+        self._flight_started: bool = False
+        self._flight_time_s: float = 0.0
         self._latest_aruco: tuple[ArUcoDetection, ...] = ()
         self._prev_geofence_clamped: bool = False
         self._prev_aruco_locked: bool = False
@@ -116,6 +118,7 @@ class SimulationRuntime:
             now_monotonic_s=time.monotonic(),
             last_command_monotonic_s=0.0,
             estop_active=self._estop_active,
+            flight_time_s=self._flight_time_s,
         )
         snapshot = TelemetrySnapshot(
             run_id=self._run_id,
@@ -123,7 +126,7 @@ class SimulationRuntime:
             sim_time_s=state.sim_time_s,
             wall_time_ms=_wall_time_ms(),
             budget_remaining_s=max(
-                0.0, self._config.simulation.timing.autonomy_budget_s - state.sim_time_s
+                0.0, self._config.simulation.timing.autonomy_budget_s - self._flight_time_s
             ),
             mode=mode,
             recording=self._recorder.is_recording,
@@ -222,9 +225,16 @@ class SimulationRuntime:
             now_monotonic_s=now_mono,
             last_command_monotonic_s=last_cmd_mono,
             estop_active=estop,
+            flight_time_s=self._flight_time_s,
         )
 
         next_state = self._physics.step(command=safe_cmd, estop_active=safety.estop_active)
+        self._update_flight_clock(
+            prev_sim_time_s=prev_state.sim_time_s,
+            next_sim_time_s=next_state.sim_time_s,
+            altitude_m=next_state.pose.position.z,
+            command=safe_cmd,
+        )
         imu = self._physics.read_imu()
         rf = self._physics.read_rangefinder()
 
@@ -235,7 +245,7 @@ class SimulationRuntime:
             sim_time_s=next_state.sim_time_s,
             wall_time_ms=_wall_time_ms(),
             budget_remaining_s=max(
-                0.0, self._config.simulation.timing.autonomy_budget_s - next_state.sim_time_s
+                0.0, self._config.simulation.timing.autonomy_budget_s - self._flight_time_s
             ),
             mode=mode,
             recording=self._recorder.is_recording,
@@ -278,10 +288,32 @@ class SimulationRuntime:
         with self._mailbox_lock:
             return self._last_saved_summary
 
+    def _update_flight_clock(
+        self,
+        prev_sim_time_s: float,
+        next_sim_time_s: float,
+        altitude_m: float,
+        command: TeleopCommand,
+    ) -> None:
+        """Advance the 60 s flight autonomy clock only after flight/takeoff begins."""
+        takeoff_threshold_m = self._config.simulation.drone.spawn_position_m[2] + 0.12
+        has_active_cmd = (
+            abs(command.vx_mps) > 0.0
+            or abs(command.vy_mps) > 0.0
+            or abs(command.vz_mps) > 0.0
+            or abs(command.yaw_rate_radps) > 0.0
+        )
+        if not self._flight_started and (has_active_cmd or altitude_m > takeoff_threshold_m):
+            self._flight_started = True
+        if self._flight_started:
+            step_dt = max(0.0, next_sim_time_s - prev_sim_time_s)
+            self._flight_time_s += step_dt
+
     def _run_loop(self) -> None:
-        """Real-time paced physics stepping loop decoupled from camera capture cadence."""
+        """Real-time paced physics loop with catch-up substeps and decoupled camera capture."""
         timing = self._config.simulation.timing
         dt = timing.physics_dt_s
+        max_substeps = timing.max_catchup_substeps
         telemetry_period = 1.0 / timing.telemetry_rate_hz
         camera_period = 1.0 / timing.camera_rate_hz
 
@@ -299,22 +331,48 @@ class SimulationRuntime:
                 estop = self._estop_active
                 run_id = self._run_id
 
-            prev_state = self._physics.read_drone_state()
-            safe_cmd, safety, mode = self._safety.evaluate(
-                requested=requested,
-                state=prev_state,
-                now_monotonic_s=now_mono,
-                last_command_monotonic_s=last_cmd_mono,
-                estop_active=estop,
-            )
+            # Step physics up to max_substeps to stay 1.0x real-time across camera renders
+            behind_s = now_mono - next_step_wall
+            substeps = max(1, min(max_substeps, int(behind_s / dt) + 1))
 
-            next_state = self._physics.step(command=safe_cmd, estop_active=safety.estop_active)
+            next_state = self._physics.read_drone_state()
+            safe_cmd = TeleopCommand.zero()
+            safety_out = None
+            mode_out = None
+
+            for _ in range(substeps):
+                prev_state = next_state
+                safe_cmd, safety_out, mode_out = self._safety.evaluate(
+                    requested=requested,
+                    state=prev_state,
+                    now_monotonic_s=now_mono,
+                    last_command_monotonic_s=last_cmd_mono,
+                    estop_active=estop,
+                    flight_time_s=self._flight_time_s,
+                )
+                next_state = self._physics.step(
+                    command=safe_cmd, estop_active=safety_out.estop_active
+                )
+                self._update_flight_clock(
+                    prev_sim_time_s=prev_state.sim_time_s,
+                    next_sim_time_s=next_state.sim_time_s,
+                    altitude_m=next_state.pose.position.z,
+                    command=safe_cmd,
+                )
+                next_step_wall += dt
+
+            if now_mono - next_step_wall > dt * max_substeps:
+                next_step_wall = now_mono
 
             if now_mono - last_camera_wall >= camera_period:
                 self._capture_cameras_internal(next_state.sim_time_s)
                 last_camera_wall = now_mono
 
-            if now_mono - last_telemetry_wall >= telemetry_period:
+            if (
+                now_mono - last_telemetry_wall >= telemetry_period
+                and safety_out is not None
+                and mode_out is not None
+            ):
                 imu = self._physics.read_imu()
                 rf = self._physics.read_rangefinder()
                 self._telemetry_seq += 1
@@ -324,15 +382,15 @@ class SimulationRuntime:
                     sim_time_s=next_state.sim_time_s,
                     wall_time_ms=_wall_time_ms(),
                     budget_remaining_s=max(
-                        0.0, timing.autonomy_budget_s - next_state.sim_time_s
+                        0.0, timing.autonomy_budget_s - self._flight_time_s
                     ),
-                    mode=mode,
+                    mode=mode_out,
                     recording=self._recorder.is_recording,
                     drone=next_state,
                     imu=imu,
                     rangefinder=rf,
                     teleop_applied=safe_cmd,
-                    safety=safety,
+                    safety=safety_out,
                     aruco_detections=self._latest_aruco,
                 )
                 self._record_edge_events(snapshot)
@@ -341,13 +399,9 @@ class SimulationRuntime:
                     self._latest_telemetry = snapshot
                 last_telemetry_wall = now_mono
 
-            next_step_wall += dt
             sleep_s = next_step_wall - time.monotonic()
             if sleep_s > 0.0:
                 time.sleep(sleep_s)
-            else:
-                # Re-sync wall clock after heavy camera frames to prevent catch-up bursts
-                next_step_wall = time.monotonic()
 
     def _process_pending_controls(self) -> None:
         """Apply any queued reset or recording-toggle commands on the simulation thread."""
@@ -375,6 +429,8 @@ class SimulationRuntime:
             self._physics.reset(seed)
             self._telemetry_seq = 0
             self._camera_seq = 0
+            self._flight_started = False
+            self._flight_time_s = 0.0
             self._prev_geofence_clamped = False
             self._prev_aruco_locked = False
             if auto_record:

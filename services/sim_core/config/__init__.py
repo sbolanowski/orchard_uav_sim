@@ -21,6 +21,7 @@ from sim_core.config.models import (
     TeleopConfig,
     TimingConfig,
     TransportConfig,
+    TreePlacementConfig,
     WorldConfig,
 )
 
@@ -42,6 +43,7 @@ __all__ = [
     "TeleopConfig",
     "TimingConfig",
     "TransportConfig",
+    "TreePlacementConfig",
     "WorldConfig",
     "load_app_config",
     "resolve_default_config_dir",

@@ -35,6 +35,7 @@ class TimingConfig:
     camera_rate_hz: float
     autonomy_budget_s: float
     teleop_deadman_timeout_s: float
+    max_catchup_substeps: int = 4
 
     def __post_init__(self) -> None:
         """Validate timing invariants."""
@@ -48,6 +49,8 @@ class TimingConfig:
             raise ConfigurationError("timing.autonomy_budget_s must be positive.")
         if self.teleop_deadman_timeout_s <= 0.0:
             raise ConfigurationError("timing.teleop_deadman_timeout_s must be positive.")
+        if self.max_catchup_substeps < 1:
+            raise ConfigurationError("timing.max_catchup_substeps must be at least 1.")
 
 
 @dataclass(frozen=True)
@@ -363,12 +366,36 @@ class OrchardSpecConfig:
 
 
 @dataclass(frozen=True)
+class TreePlacementConfig:
+    """Explicit citrus tree placement and proportions for procedural rendering."""
+
+    tree_id: str
+    x_m: float
+    y_m: float
+    trunk_height_m: float
+    trunk_radius_m: float
+    canopy_radius_m: float
+    lemon_count: int
+    rotation_rad: float
+
+    def __post_init__(self) -> None:
+        """Validate tree geometry bounds."""
+        if not self.tree_id:
+            raise ConfigurationError("tree.tree_id must be non-empty.")
+        if self.trunk_height_m <= 0.0 or self.trunk_radius_m <= 0.0 or self.canopy_radius_m <= 0.0:
+            raise ConfigurationError("tree dimensions must be positive.")
+        if self.lemon_count < 0:
+            raise ConfigurationError("tree.lemon_count must be non-negative.")
+
+
+@dataclass(frozen=True)
 class WorldConfig:
     """Root configuration parsed from `configs/constants/orchard.yaml`."""
 
     ground: GroundConfig
     landing_pad: LandingPadConfig
     orchard: OrchardSpecConfig
+    phase0_trees: tuple[TreePlacementConfig, ...] = ()
 
 
 @dataclass(frozen=True)

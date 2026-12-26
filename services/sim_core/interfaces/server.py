@@ -176,6 +176,28 @@ def create_sim_core_app() -> FastAPI:
         except WebSocketDisconnect:
             return
 
+    @app.websocket("/internal/ws/teleop")
+    async def ws_teleop(websocket: WebSocket) -> None:
+        """Receive ultra-low-latency body-frame teleop commands directly over WebSocket."""
+        await websocket.accept()
+        runtime = runtime_holder["runtime"]
+        try:
+            while True:
+                data = await websocket.receive_json()
+                runtime.set_teleop(
+                    TeleopCommand(
+                        vx_mps=float(data.get("vx_mps", 0.0)),
+                        vy_mps=float(data.get("vy_mps", 0.0)),
+                        vz_mps=float(data.get("vz_mps", 0.0)),
+                        yaw_rate_radps=float(data.get("yaw_rate_radps", 0.0)),
+                    )
+                )
+                client_ts_ms = data.get("client_ts_ms")
+                if client_ts_ms is not None:
+                    await websocket.send_json({"ack": True, "client_ts_ms": client_ts_ms})
+        except WebSocketDisconnect:
+            return
+
     return app
 
 

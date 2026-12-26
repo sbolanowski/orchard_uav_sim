@@ -36,6 +36,7 @@ from sim_core.config.models import (
     TeleopConfig,
     TimingConfig,
     TransportConfig,
+    TreePlacementConfig,
     WorldConfig,
 )
 
@@ -135,6 +136,9 @@ def _parse_simulation_config(raw: dict[str, Any]) -> SimulationConfig:
             autonomy_budget_s=float(_require_field(timing_raw, "autonomy_budget_s", "timing")),
             teleop_deadman_timeout_s=float(
                 _require_field(timing_raw, "teleop_deadman_timeout_s", "timing")
+            ),
+            max_catchup_substeps=int(
+                _require_field(timing_raw, "max_catchup_substeps", "timing")
             ),
         ),
         drone=DroneConfig(
@@ -260,6 +264,31 @@ def _parse_world_config(raw: dict[str, Any]) -> WorldConfig:
     ground_raw = _require_section(raw, "ground", "world")
     pad_raw = _require_section(raw, "landing_pad", "world")
     orchard_raw = _require_section(raw, "orchard", "world")
+    trees_raw = raw.get("phase0_trees", [])
+    if not isinstance(trees_raw, list):
+        raise ConfigurationError("world.phase0_trees must be a list of tree entries.")
+
+    parsed_trees = tuple(
+        TreePlacementConfig(
+            tree_id=str(_require_field(item, "tree_id", f"world.phase0_trees[{idx}]")),
+            x_m=float(_require_field(item, "x_m", f"world.phase0_trees[{idx}]")),
+            y_m=float(_require_field(item, "y_m", f"world.phase0_trees[{idx}]")),
+            trunk_height_m=float(
+                _require_field(item, "trunk_height_m", f"world.phase0_trees[{idx}]")
+            ),
+            trunk_radius_m=float(
+                _require_field(item, "trunk_radius_m", f"world.phase0_trees[{idx}]")
+            ),
+            canopy_radius_m=float(
+                _require_field(item, "canopy_radius_m", f"world.phase0_trees[{idx}]")
+            ),
+            lemon_count=int(_require_field(item, "lemon_count", f"world.phase0_trees[{idx}]")),
+            rotation_rad=float(
+                _require_field(item, "rotation_rad", f"world.phase0_trees[{idx}]")
+            ),
+        )
+        for idx, item in enumerate(trees_raw)
+    )
 
     return WorldConfig(
         ground=GroundConfig(
@@ -306,6 +335,7 @@ def _parse_world_config(raw: dict[str, Any]) -> WorldConfig:
             ),
             lemon_radius_m=float(_require_field(orchard_raw, "lemon_radius_m", "world.orchard")),
         ),
+        phase0_trees=parsed_trees,
     )
 
 

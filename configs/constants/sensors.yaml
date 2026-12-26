@@ -3,11 +3,11 @@
 cameras:
   front:
     name: "front_cam"
-    width_px: 320
-    height_px: 240
-    fovy_deg: 65.0
+    width_px: 480
+    height_px: 300
+    fovy_deg: 68.0
     mount_position_m: [0.11, 0.0, 0.01]
-    pitch_down_deg: 12.0
+    pitch_down_deg: 10.0
   downward:
     name: "downward_cam"
     width_px: 320

@@ -68,6 +68,22 @@ def serialize_public_config(config: AppConfig) -> dict[str, object]:
                 "fovy_deg": sensors.downward_camera.fovy_deg,
             },
         },
+        "orchard": {
+            "lemon_radius_m": world.orchard.lemon_radius_m,
+            "phase0_trees": [
+                {
+                    "tree_id": tree.tree_id,
+                    "x_m": tree.x_m,
+                    "y_m": tree.y_m,
+                    "trunk_height_m": tree.trunk_height_m,
+                    "trunk_radius_m": tree.trunk_radius_m,
+                    "canopy_radius_m": tree.canopy_radius_m,
+                    "lemon_count": tree.lemon_count,
+                    "rotation_rad": tree.rotation_rad,
+                }
+                for tree in world.phase0_trees
+            ],
+        },
     }
 
 

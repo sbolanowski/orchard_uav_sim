@@ -42,6 +42,7 @@ class TeleopSafetyController:
         now_monotonic_s: float,
         last_command_monotonic_s: float,
         estop_active: bool,
+        flight_time_s: float | None = None,
     ) -> tuple[TeleopCommand, SafetyStatus, FlightMode]:
         """Compute the safe body-frame command, safety status flags, and active flight mode.
 
@@ -51,11 +52,14 @@ class TeleopSafetyController:
             now_monotonic_s: Current monotonic clock timestamp in seconds.
             last_command_monotonic_s: Monotonic timestamp when `requested` was received.
             estop_active: Whether Emergency Stop is currently latched.
+            flight_time_s: Active flight duration since takeoff/first command in seconds.
+                Defaults to `state.sim_time_s` when omitted.
 
         Returns:
             Tuple of `(safe_command, safety_status, flight_mode)`.
         """
-        budget_exhausted = state.sim_time_s >= self._timing.autonomy_budget_s
+        effective_flight_s = state.sim_time_s if flight_time_s is None else flight_time_s
+        budget_exhausted = effective_flight_s >= self._timing.autonomy_budget_s
 
         if estop_active:
             return (
