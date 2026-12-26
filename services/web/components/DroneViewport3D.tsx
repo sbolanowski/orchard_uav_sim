@@ -5,14 +5,15 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 import { TRAIL_MAX_POINTS, VIEWPORT_DEFAULTS } from "@/lib/constants";
-import type { PublicConfig, TelemetryFrame } from "@/lib/contracts";
+import type { PublicConfig, TelemetryFrame, TreePlacementConfig } from "@/lib/contracts";
 
-export type CameraMode = "orbit" | "follow" | "pad";
+export type CameraMode = "orbit" | "follow" | "pad" | "top";
 
 interface DroneViewport3DProps {
   telemetry: TelemetryFrame | null;
   config: PublicConfig | null;
   trail: TelemetryFrame[];
+  className?: string;
 }
 
 /** Map World ENU coordinates (x=East, y=North, z=Up) to Three.js Y-Up scene coordinates. */
@@ -20,8 +21,128 @@ function enuToThree(x: number, y: number, z: number): THREE.Vector3 {
   return new THREE.Vector3(x, z, -y);
 }
 
+/** Organic multi-lobe citrus crown layout matching MuJoCo `world_builder.py`. */
+const CANOPY_LOBES: ReadonlyArray<readonly [number, number, number, number, number]> = [
+  [0.0, 0.0, 0.22, 0.62, 0],
+  [0.46, 0.14, 0.06, 0.50, 1],
+  [-0.44, 0.20, 0.10, 0.52, 1],
+  [0.16, -0.48, 0.08, 0.48, 0],
+  [-0.22, -0.42, 0.24, 0.46, 1],
+  [0.32, 0.36, 0.44, 0.44, 2],
+  [-0.28, 0.32, 0.48, 0.42, 2],
+  [0.04, -0.08, 0.64, 0.44, 2],
+];
+
+const BRANCH_ANGLES = [0.2, 2.3, 4.3] as const;
+
+/** Build a realistic multi-layer Three.js citrus tree group with trunk, limbs, foliage, and lemons. */
+function buildCitrusTreeMesh(
+  tree: TreePlacementConfig,
+  lemonRadiusM: number,
+  materials: {
+    soil: THREE.Material;
+    barkDark: THREE.Material;
+    bark: THREE.Material;
+    canopies: THREE.Material[];
+    lemon: THREE.Material;
+  }
+): THREE.Group {
+  const group = new THREE.Group();
+  const basePos = enuToThree(tree.x_m, tree.y_m, 0);
+  group.position.copy(basePos);
+
+  const th = tree.trunk_height_m;
+  const tr = tree.trunk_radius_m;
+  const cr = tree.canopy_radius_m;
+  const rot = tree.rotation_rad;
+  const cosR = Math.cos(rot);
+  const sinR = Math.sin(rot);
+
+  // Earthy mulch soil mound
+  const soil = new THREE.Mesh(
+    new THREE.CylinderGeometry(cr * 0.68, cr * 0.78, 0.04, 18),
+    materials.soil
+  );
+  soil.position.y = 0.02;
+  group.add(soil);
+
+  // Root flare + tapered organic bark trunk
+  const rootFlare = new THREE.Mesh(
+    new THREE.CylinderGeometry(tr * 1.05, tr * 1.65, 0.24, 10),
+    materials.barkDark
+  );
+  rootFlare.position.y = 0.12;
+  group.add(rootFlare);
+
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(tr * 0.76, tr * 1.12, th, 10),
+    materials.bark
+  );
+  trunk.position.set(0.02 * cosR, th * 0.5 + 0.08, -0.02 * sinR);
+  trunk.rotation.z = -0.04 * cosR;
+  trunk.rotation.x = -0.04 * sinR;
+  group.add(trunk);
+
+  // Three angled wooden primary limbs
+  const branchStartZ = th * 0.78;
+  const branchLen = cr * 0.56;
+  const branchGeom = new THREE.CylinderGeometry(tr * 0.34, tr * 0.56, branchLen, 8);
+  BRANCH_ANGLES.forEach((baseAng) => {
+    const ang = baseAng + rot;
+    const limb = new THREE.Mesh(branchGeom, materials.bark);
+    const tilt = 0.55;
+    const midR = (branchLen * 0.5) * Math.sin(tilt);
+    const midZ = branchStartZ + (branchLen * 0.5) * Math.cos(tilt);
+    limb.position.copy(enuToThree(Math.cos(ang) * midR, Math.sin(ang) * midR, midZ));
+    limb.lookAt(
+      enuToThree(
+        Math.cos(ang) * branchLen * Math.sin(tilt),
+        Math.sin(ang) * branchLen * Math.sin(tilt),
+        branchStartZ + branchLen * Math.cos(tilt)
+      )
+    );
+    limb.rotateX(Math.PI / 2);
+    group.add(limb);
+  });
+
+  // Multi-layered organic faceted foliage lobes (rich Mediterranean citrus greens)
+  const canopyBaseZ = th + cr * 0.25;
+  const leafGeom = new THREE.IcosahedronGeometry(1, 2);
+  CANOPY_LOBES.forEach(([dxR, dyR, dzR, radR, shadeIdx]) => {
+    const lx = (dxR * cosR - dyR * sinR) * cr;
+    const ly = (dxR * sinR + dyR * cosR) * cr;
+    const lz = canopyBaseZ + dzR * cr;
+    const lr = radR * cr;
+    const lobe = new THREE.Mesh(leafGeom, materials.canopies[shadeIdx]);
+    lobe.position.copy(enuToThree(lx, ly, lz));
+    lobe.scale.set(lr * 1.08, lr * 0.86, lr * 0.96);
+    lobe.rotation.set(dxR * 1.3, rot + dzR, dyR * 1.2);
+    group.add(lobe);
+  });
+
+  // Hanging bright-yellow citrus lemons around outer canopy
+  if (tree.lemon_count > 0) {
+    const lemonGeom = new THREE.SphereGeometry(lemonRadiusM, 12, 10);
+    for (let i = 0; i < tree.lemon_count; i++) {
+      const ang = rot + (2 * Math.PI * i) / tree.lemon_count + 0.4;
+      const ringR = cr * 0.84;
+      const lx = Math.cos(ang) * ringR;
+      const ly = Math.sin(ang) * ringR;
+      const lz = canopyBaseZ + cr * 0.22 + Math.sin(ang * 2) * cr * 0.24;
+      const lemon = new THREE.Mesh(lemonGeom, materials.lemon);
+      lemon.position.copy(enuToThree(lx, ly, lz));
+      lemon.scale.set(1.0, 1.28, 1.0);
+      group.add(lemon);
+    }
+  }
+
+  return group;
+}
+
 /** Procedurally render a high-contrast 4-ArUco landing pad canvas texture for Three.js. */
-function createPadCanvasTexture(padCfg: PublicConfig["landing_pad"] | undefined): THREE.CanvasTexture {
+function createPadCanvasTexture(
+  padCfg: PublicConfig["landing_pad"] | undefined
+): THREE.CanvasTexture {
   const size = VIEWPORT_DEFAULTS.padTexturePx;
   const canvas = document.createElement("canvas");
   canvas.width = size;
@@ -68,12 +189,11 @@ function createPadCanvasTexture(padCfg: PublicConfig["landing_pad"] | undefined)
       ctx.fillStyle = "#0f172a";
       ctx.fillRect(mx, my, mSize, mSize);
 
-      // Stylized 4x4 fiducial grid + ID label
       const cell = mSize / 6;
       ctx.fillStyle = "#f8fafc";
       for (let row = 1; row <= 4; row++) {
         for (let col = 1; col <= 4; col++) {
-          if (((row * 3 + col * 5 + idx * 7) % 2) === 0) {
+          if ((row * 3 + col * 5 + idx * 7) % 2 === 0) {
             ctx.fillRect(mx + col * cell, my + row * cell, cell, cell);
           }
         }
@@ -89,8 +209,13 @@ function createPadCanvasTexture(padCfg: PublicConfig["landing_pad"] | undefined)
   return texture;
 }
 
-/** Interactive Three.js 3D cockpit viewport with Orbit, Follow Drone, and Snap-to-Pad modes. */
-export function DroneViewport3D({ telemetry, config, trail }: DroneViewport3DProps) {
+/** Full-height interactive Three.js 3D orchard arena with realistic citrus trees. */
+export function DroneViewport3D({
+  telemetry,
+  config,
+  trail,
+  className = "h-full",
+}: DroneViewport3DProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [cameraMode, setCameraMode] = useState<CameraMode>("orbit");
   const cameraModeRef = useRef<CameraMode>("orbit");
@@ -111,13 +236,11 @@ export function DroneViewport3D({ telemetry, config, trail }: DroneViewport3DPro
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) {
-      return;
-    }
+    if (!container) return;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#0b1220");
-    scene.fog = new THREE.Fog("#0b1220", 16, 48);
+    scene.background = new THREE.Color("#0b1526");
+    scene.fog = new THREE.Fog("#0b1526", 18, 52);
 
     const camera = new THREE.PerspectiveCamera(
       VIEWPORT_DEFAULTS.fovDeg,
@@ -136,21 +259,29 @@ export function DroneViewport3D({ telemetry, config, trail }: DroneViewport3DPro
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.target.set(0, 0.35, 0);
+    controls.target.set(0, 0.5, 0);
 
-    // Lighting
-    const ambient = new THREE.AmbientLight("#dbeafe", 0.9);
-    scene.add(ambient);
-    const sun = new THREE.DirectionalLight("#fffbeb", 1.15);
-    sun.position.set(6, 14, 6);
+    // Rich outdoor orchard lighting
+    const hemi = new THREE.HemisphereLight("#bae6fd", "#1e3a1e", 0.95);
+    scene.add(hemi);
+    const sun = new THREE.DirectionalLight("#fffbeb", 1.35);
+    sun.position.set(8, 16, 7);
     scene.add(sun);
 
-    // Ground plane & grid
+    // Orchard grass turf plane + subtle metric grid
+    const turf = new THREE.Mesh(
+      new THREE.PlaneGeometry(VIEWPORT_DEFAULTS.groundSizeM, VIEWPORT_DEFAULTS.groundSizeM),
+      new THREE.MeshStandardMaterial({ color: "#1d2e1b", roughness: 0.95 })
+    );
+    turf.rotation.x = -Math.PI / 2;
+    turf.position.y = -0.004;
+    scene.add(turf);
+
     const grid = new THREE.GridHelper(
       VIEWPORT_DEFAULTS.groundSizeM,
       VIEWPORT_DEFAULTS.groundDivisions,
-      "#334155",
-      "#1e293b"
+      "#365314",
+      "#1f331c"
     );
     scene.add(grid);
 
@@ -158,22 +289,21 @@ export function DroneViewport3D({ telemetry, config, trail }: DroneViewport3DPro
     const padSize = config?.landing_pad.size_m ?? 1.2;
     const padThick = config?.landing_pad.thickness_m ?? 0.015;
     const padTex = createPadCanvasTexture(config?.landing_pad);
-    const padMat = new THREE.MeshStandardMaterial({ map: padTex, roughness: 0.7 });
+    const padMat = new THREE.MeshStandardMaterial({ map: padTex, roughness: 0.72 });
     const padMesh = new THREE.Mesh(new THREE.BoxGeometry(padSize, padThick, padSize), padMat);
     padMesh.position.set(0, padThick / 2, 0);
     scene.add(padMesh);
 
-    // Geofence wireframe box (driven by backend config)
+    // Geofence wireframe cube
     const gf = config?.geofence;
     if (gf) {
       const gfW = gf.max_x_m - gf.min_x_m;
       const gfH = gf.max_z_m - gf.min_z_m;
       const gfD = gf.max_y_m - gf.min_y_m;
-      const gfGeom = new THREE.BoxGeometry(gfW, gfH, gfD);
-      const gfEdges = new THREE.EdgesGeometry(gfGeom);
+      const gfEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(gfW, gfH, gfD));
       const gfLines = new THREE.LineSegments(
         gfEdges,
-        new THREE.LineBasicMaterial({ color: "#38bdf8", transparent: true, opacity: 0.28 })
+        new THREE.LineBasicMaterial({ color: "#38bdf8", transparent: true, opacity: 0.24 })
       );
       gfLines.position.set(
         (gf.min_x_m + gf.max_x_m) / 2,
@@ -181,40 +311,47 @@ export function DroneViewport3D({ telemetry, config, trail }: DroneViewport3DPro
         -(gf.min_y_m + gf.max_y_m) / 2
       );
       scene.add(gfLines);
-
-      // Perimeter reference bollards matching MuJoCo world_builder
-      const postX = gf.max_x_m * 0.62;
-      const postY = gf.max_y_m * 0.62;
-      const postCoords: ReadonlyArray<readonly [number, number]> = [
-        [postX, postY],
-        [-postX, postY],
-        [postX, -postY],
-        [-postX, -postY],
-      ];
-      const stemMat = new THREE.MeshStandardMaterial({ color: "#d97706" });
-      const capMat = new THREE.MeshStandardMaterial({ color: "#16a34a" });
-      postCoords.forEach(([px, py]) => {
-        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.4, 12), stemMat);
-        stem.position.copy(enuToThree(px, py, 0.7));
-        scene.add(stem);
-        const cap = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 14), capMat);
-        cap.position.copy(enuToThree(px, py, 1.58));
-        scene.add(cap);
-      });
     }
 
-    // Quadrotor assembly (Body FLU mapped to Three.js: +X fwd, +Y up, -Z left)
+    // Realistic procedural citrus trees synchronized from backend YAML config
+    const trees = config?.orchard?.phase0_trees ?? [];
+    const lemonRadiusM = config?.orchard?.lemon_radius_m ?? 0.055;
+    const treeMaterials = {
+      soil: new THREE.MeshStandardMaterial({ color: "#4a3321", roughness: 0.95 }),
+      barkDark: new THREE.MeshStandardMaterial({ color: "#3f2818", roughness: 0.92 }),
+      bark: new THREE.MeshStandardMaterial({ color: "#5c3d26", roughness: 0.88 }),
+      canopies: [
+        new THREE.MeshStandardMaterial({ color: "#15471a", roughness: 0.86, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: "#1f6824", roughness: 0.80, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: "#31852d", roughness: 0.74, flatShading: true }),
+      ],
+      lemon: new THREE.MeshStandardMaterial({
+        color: "#fde047",
+        emissive: "#854d0e",
+        emissiveIntensity: 0.18,
+        roughness: 0.38,
+      }),
+    };
+    trees.forEach((treeCfg) => {
+      scene.add(buildCitrusTreeMesh(treeCfg, lemonRadiusM, treeMaterials));
+    });
+
+    // Articulated Quadrotor assembly
     const droneGroup = new THREE.Group();
     droneGroup.rotation.order = "YXZ";
     const chassis = new THREE.Mesh(
       new THREE.BoxGeometry(0.22, 0.08, 0.22),
-      new THREE.MeshStandardMaterial({ color: "#1e293b", metalness: 0.4, roughness: 0.4 })
+      new THREE.MeshStandardMaterial({ color: "#1e293b", metalness: 0.45, roughness: 0.35 })
     );
     droneGroup.add(chassis);
 
     const nose = new THREE.Mesh(
       new THREE.SphereGeometry(0.032, 12, 12),
-      new THREE.MeshStandardMaterial({ color: "#facc15", emissive: "#ca8a04", emissiveIntensity: 0.5 })
+      new THREE.MeshStandardMaterial({
+        color: "#facc15",
+        emissive: "#ca8a04",
+        emissiveIntensity: 0.6,
+      })
     );
     nose.position.set(0.13, 0.01, 0);
     droneGroup.add(nose);
@@ -245,14 +382,14 @@ export function DroneViewport3D({ telemetry, config, trail }: DroneViewport3DPro
     });
     scene.add(droneGroup);
 
-    // Trajectory trail line
+    // Trajectory trail ribbon
     const trailGeometry = new THREE.BufferGeometry();
     const trailPositions = new Float32Array(TRAIL_MAX_POINTS * 3);
     trailGeometry.setAttribute("position", new THREE.BufferAttribute(trailPositions, 3));
     trailGeometry.setDrawRange(0, 0);
     const trailLine = new THREE.Line(
       trailGeometry,
-      new THREE.LineBasicMaterial({ color: "#facc15", transparent: true, opacity: 0.85 })
+      new THREE.LineBasicMaterial({ color: "#facc15", transparent: true, opacity: 0.9 })
     );
     scene.add(trailLine);
 
@@ -286,14 +423,14 @@ export function DroneViewport3D({ telemetry, config, trail }: DroneViewport3DPro
           const desired = pos
             .clone()
             .add(new THREE.Vector3(...VIEWPORT_DEFAULTS.followOffset));
-          camera.position.lerp(desired, 0.08);
-          controls.target.lerp(pos, 0.12);
+          camera.position.lerp(desired, 0.09);
+          controls.target.lerp(pos, 0.14);
         } else if (cameraModeRef.current === "pad") {
-          camera.position.lerp(
-            new THREE.Vector3(...VIEWPORT_DEFAULTS.snapPadCameraPos),
-            0.08
-          );
+          camera.position.lerp(new THREE.Vector3(...VIEWPORT_DEFAULTS.snapPadCameraPos), 0.08);
           controls.target.lerp(new THREE.Vector3(0, 0.15, 0), 0.12);
+        } else if (cameraModeRef.current === "top") {
+          camera.position.lerp(new THREE.Vector3(...VIEWPORT_DEFAULTS.topDownCameraPos), 0.08);
+          controls.target.lerp(new THREE.Vector3(0, 0, 0), 0.12);
         }
       }
 
@@ -327,14 +464,17 @@ export function DroneViewport3D({ telemetry, config, trail }: DroneViewport3DPro
     { id: "orbit", label: "Free Orbit" },
     { id: "follow", label: "Follow Drone" },
     { id: "pad", label: "Snap to Pad" },
+    { id: "top", label: "Top-Down" },
   ];
 
   return (
-    <section className="relative flex h-[430px] flex-col overflow-hidden rounded-xl border border-cockpit-border bg-cockpit-panel">
-      <div className="z-10 flex items-center justify-between border-b border-cockpit-border bg-slate-900/90 px-3 py-2">
+    <section
+      className={`relative flex min-h-0 flex-col overflow-hidden rounded-xl border border-cockpit-border bg-cockpit-panel ${className}`}
+    >
+      <div className="z-10 flex items-center justify-between border-b border-cockpit-border bg-slate-900/90 px-3 py-1.5">
         <div className="flex items-center gap-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-            3D Arena Viewport
+          <h2 className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-200">
+            3D Orchard Arena
           </h2>
           {telemetry && (
             <span className="font-mono text-[11px] text-sky-300">
@@ -349,7 +489,7 @@ export function DroneViewport3D({ telemetry, config, trail }: DroneViewport3DPro
               key={m.id}
               type="button"
               onClick={() => setCameraMode(m.id)}
-              className={`rounded px-2 py-1 text-[11px] font-medium transition ${
+              className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold transition ${
                 cameraMode === m.id
                   ? "bg-sky-500 text-slate-950"
                   : "bg-slate-800 text-slate-300 hover:bg-slate-700"
@@ -360,7 +500,7 @@ export function DroneViewport3D({ telemetry, config, trail }: DroneViewport3DPro
           ))}
         </div>
       </div>
-      <div ref={containerRef} className="relative flex-1 cursor-grab active:cursor-grabbing" />
+      <div ref={containerRef} className="relative min-h-0 flex-1 cursor-grab active:cursor-grabbing" />
     </section>
   );
 }

@@ -55,6 +55,21 @@ export interface PublicConfig {
     front: { width_px: number; height_px: number; fovy_deg: number };
     downward: { width_px: number; height_px: number; fovy_deg: number };
   };
+  orchard?: {
+    lemon_radius_m: number;
+    phase0_trees: TreePlacementConfig[];
+  };
+}
+
+export interface TreePlacementConfig {
+  tree_id: string;
+  x_m: number;
+  y_m: number;
+  trunk_height_m: number;
+  trunk_radius_m: number;
+  canopy_radius_m: number;
+  lemon_count: number;
+  rotation_rad: number;
 }
 
 export interface Pose3D {

@@ -1,0 +1,470 @@
+"use client";
+
+import { FULL_CIRCLE_DEG, HUD_CONSTANTS, RAD_TO_DEG } from "@/lib/constants";
+import type { CameraBundle, TelemetryFrame } from "@/lib/contracts";
+
+interface FighterJetHudProps {
+  cameras: CameraBundle | null;
+  telemetry: TelemetryFrame | null;
+  expectedMarkerIds: number[];
+  latencyMs: number | null;
+  wsTeleopConnected: boolean;
+  showDownwardPip: boolean;
+  onTogglePip: () => void;
+}
+
+const CARDINAL_LABELS: Record<number, string> = {
+  0: "N",
+  90: "E",
+  180: "S",
+  270: "W",
+};
+
+/** Normalize any yaw angle in degrees into `[0, 360)`. */
+function normalizeHeadingDeg(yawRad: number): number {
+  // World ENU yaw=0 faces East (+X); aviation heading 0° = North (+Y), clockwise
+  const raw = 90 - yawRad * RAD_TO_DEG;
+  return ((raw % FULL_CIRCLE_DEG) + FULL_CIRCLE_DEG) % FULL_CIRCLE_DEG;
+}
+
+/**
+ * Full-stage Fighter-Jet FPV Head-Up Display overlaid over the live Front Camera stream.
+ * Renders pitch ladder, roll bank, heading compass tape, airspeed/altitude ladders,
+ * velocity vector, tactical alerts, and a toggleable Downward ArUco PiP inset.
+ */
+export function FighterJetHud({
+  cameras,
+  telemetry,
+  expectedMarkerIds,
+  latencyMs,
+  wsTeleopConnected,
+  showDownwardPip,
+  onTogglePip,
+}: FighterJetHudProps) {
+  const rollDeg = (telemetry?.pose.roll ?? 0) * RAD_TO_DEG;
+  const pitchDeg = (telemetry?.pose.pitch ?? 0) * RAD_TO_DEG;
+  const headingDeg = normalizeHeadingDeg(telemetry?.pose.yaw ?? 0);
+  const vx = telemetry?.velocity.vx ?? 0;
+  const vy = telemetry?.velocity.vy ?? 0;
+  const vz = telemetry?.velocity.vz ?? 0;
+  const groundSpeed = Math.hypot(vx, vy);
+  const altitudeM = telemetry?.pose.z ?? 0;
+  const aglM = telemetry?.rangefinder.distance_m ?? 0;
+
+  const detectedIds = new Set((cameras?.aruco_markers ?? []).map((m) => m.marker_id));
+  const estopActive = telemetry?.safety.estop_active ?? false;
+  const geofenceClamped = telemetry?.safety.geofence_clamped ?? false;
+  const budgetExhausted = telemetry?.safety.budget_exhausted ?? false;
+
+  const hudColor = estopActive ? "#f87171" : "#34d399";
+  const hudDim = estopActive ? "rgba(248,113,113,0.45)" : "rgba(52,211,153,0.42)";
+
+  // Compass ticks every 15 degrees around current heading
+  const baseHeadingTick = Math.floor(headingDeg / 15) * 15;
+  const compassTicks: number[] = [];
+  for (let offset = -60; offset <= 60; offset += 15) {
+    compassTicks.push(baseHeadingTick + offset);
+  }
+
+  // Speed & Altitude ladder ticks
+  const baseSpeed = Math.floor(groundSpeed);
+  const speedTicks = [baseSpeed - 2, baseSpeed - 1, baseSpeed, baseSpeed + 1, baseSpeed + 2, baseSpeed + 3].filter(
+    (v) => v >= 0
+  );
+  const baseAlt = Math.floor(altitudeM);
+  const altTicks = [baseAlt - 2, baseAlt - 1, baseAlt, baseAlt + 1, baseAlt + 2, baseAlt + 3].filter(
+    (v) => v >= 0
+  );
+
+  // Flight-path velocity vector offset (pixels)
+  const fpmDx = Math.max(-65, Math.min(65, -(telemetry?.teleop_applied.vy_mps ?? 0) * 14));
+  const fpmDy = Math.max(-55, Math.min(55, -vz * 18));
+
+  return (
+    <div className="relative h-full w-full overflow-hidden rounded-xl border border-emerald-500/30 bg-black select-none">
+      {/* Live Front FPV Camera Backdrop */}
+      {cameras ? (
+        <img
+          src={`data:image/jpeg;base64,${cameras.front.jpeg_b64}`}
+          alt="Front FPV Camera"
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <div className="flex h-full w-full flex-col items-center justify-center bg-slate-950 text-slate-400">
+          <div className="font-mono text-xs uppercase tracking-widest text-emerald-400">
+            Acquiring Optical Feed...
+          </div>
+          <div className="mt-1 text-[11px] text-slate-500">front_cam @ MuJoCo OSMesa</div>
+        </div>
+      )}
+
+      {/* Subtle vignette for crisp HUD contrast */}
+      <div
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(circle at center, transparent 54%, rgba(2, 6, 23, 0.58) 100%)",
+        }}
+      />
+
+      {/* Fighter-Jet Vector HUD SVG */}
+      <svg
+        viewBox="0 0 800 500"
+        className="pointer-events-none absolute inset-0 h-full w-full"
+        preserveAspectRatio="xMidYMid meet"
+      >
+        <defs>
+          <clipPath id="pitch-ladder-clip">
+            <rect x="210" y="92" width="380" height="316" />
+          </clipPath>
+          <clipPath id="compass-clip">
+            <rect x="230" y="14" width="340" height="46" />
+          </clipPath>
+          <clipPath id="speed-tape-clip">
+            <rect x="44" y="110" width="90" height="280" />
+          </clipPath>
+          <clipPath id="alt-tape-clip">
+            <rect x="666" y="110" width="92" height="280" />
+          </clipPath>
+        </defs>
+
+        {/* Top Heading Compass Tape */}
+        <g clipPath="url(#compass-clip)">
+          <line x1="230" y1="48" x2="570" y2="48" stroke={hudColor} strokeWidth="1.5" />
+          {compassTicks.map((rawDeg) => {
+            const wrapped = ((rawDeg % FULL_CIRCLE_DEG) + FULL_CIRCLE_DEG) % FULL_CIRCLE_DEG;
+            const delta = rawDeg - headingDeg;
+            const x = 400 + delta * HUD_CONSTANTS.compassPxPerDeg;
+            const label = CARDINAL_LABELS[wrapped] ?? String(wrapped).padStart(3, "0");
+            const isMajor = wrapped % 30 === 0;
+            return (
+              <g key={rawDeg}>
+                <line
+                  x1={x}
+                  y1={48}
+                  x2={x}
+                  y2={isMajor ? 38 : 42}
+                  stroke={hudColor}
+                  strokeWidth={isMajor ? 1.8 : 1.1}
+                />
+                {isMajor && (
+                  <text
+                    x={x}
+                    y={32}
+                    textAnchor="middle"
+                    fill={hudColor}
+                    fontSize="11"
+                    fontFamily="monospace"
+                    fontWeight="700"
+                  >
+                    {label}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+        </g>
+        {/* Heading Caret & Box */}
+        <polygon points="400,50 395,58 405,58" fill={hudColor} />
+        <rect
+          x="374"
+          y="60"
+          width="52"
+          height="19"
+          rx="2"
+          fill="rgba(2,6,23,0.65)"
+          stroke={hudColor}
+          strokeWidth="1.4"
+        />
+        <text
+          x="400"
+          y="73"
+          textAnchor="middle"
+          fill={hudColor}
+          fontSize="11.5"
+          fontFamily="monospace"
+          fontWeight="700"
+        >
+          {String(Math.round(headingDeg)).padStart(3, "0")}°
+        </text>
+
+        {/* Central Pitch Ladder & Artificial Horizon */}
+        <g clipPath="url(#pitch-ladder-clip)">
+          <g
+            transform={`translate(400, 250) rotate(${-rollDeg.toFixed(2)}) translate(0, ${(
+              pitchDeg * HUD_CONSTANTS.pitchPxPerDeg
+            ).toFixed(2)})`}
+          >
+            {/* Artificial Horizon Line */}
+            <line x1="-155" y1="0" x2="-38" y2="0" stroke={hudColor} strokeWidth="1.8" />
+            <line x1="38" y1="0" x2="155" y2="0" stroke={hudColor} strokeWidth="1.8" />
+
+            {/* Pitch Rungs */}
+            {HUD_CONSTANTS.pitchRungsDeg.map((deg) => {
+              const y = -deg * HUD_CONSTANTS.pitchPxPerDeg;
+              const isNeg = deg < 0;
+              const dash = isNeg ? "6 4" : undefined;
+              const tickDir = isNeg ? -8 : 8;
+              return (
+                <g key={deg}>
+                  <line
+                    x1="-92"
+                    y1={y}
+                    x2="-32"
+                    y2={y}
+                    stroke={hudColor}
+                    strokeWidth="1.4"
+                    strokeDasharray={dash}
+                  />
+                  <line x1="-92" y1={y} x2="-92" y2={y + tickDir} stroke={hudColor} strokeWidth="1.4" />
+                  <line
+                    x1="32"
+                    y1={y}
+                    x2="92"
+                    y2={y}
+                    stroke={hudColor}
+                    strokeWidth="1.4"
+                    strokeDasharray={dash}
+                  />
+                  <line x1="92" y1={y} x2="92" y2={y + tickDir} stroke={hudColor} strokeWidth="1.4" />
+                  <text
+                    x="-102"
+                    y={y + 4}
+                    textAnchor="end"
+                    fill={hudColor}
+                    fontSize="10"
+                    fontFamily="monospace"
+                  >
+                    {deg > 0 ? `+${deg}` : deg}
+                  </text>
+                  <text
+                    x="102"
+                    y={y + 4}
+                    textAnchor="start"
+                    fill={hudColor}
+                    fontSize="10"
+                    fontFamily="monospace"
+                  >
+                    {deg > 0 ? `+${deg}` : deg}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+        </g>
+
+        {/* Fixed Boresight Waterline Symbol */}
+        <path
+          d="M 372 250 L 390 250 L 396 257 L 400 250 L 404 257 L 410 250 L 428 250"
+          fill="none"
+          stroke={hudColor}
+          strokeWidth="2"
+        />
+
+        {/* Dynamic Flight Path Velocity Vector */}
+        <g transform={`translate(${(400 + fpmDx).toFixed(1)}, ${(250 + fpmDy).toFixed(1)})`}>
+          <circle cx="0" cy="0" r="6" fill="none" stroke="#facc15" strokeWidth="1.6" />
+          <line x1="-16" y1="0" x2="-6" y2="0" stroke="#facc15" strokeWidth="1.6" />
+          <line x1="6" y1="0" x2="16" y2="0" stroke="#facc15" strokeWidth="1.6" />
+          <line x1="0" y1="-12" x2="0" y2="-6" stroke="#facc15" strokeWidth="1.6" />
+        </g>
+
+        {/* Left Airspeed Tape (m/s) */}
+        <g clipPath="url(#speed-tape-clip)">
+          <line x1="126" y1="110" x2="126" y2="390" stroke={hudColor} strokeWidth="1.5" />
+          {speedTicks.map((spd) => {
+            const y = 250 - (spd - groundSpeed) * HUD_CONSTANTS.speedPxPerMps;
+            return (
+              <g key={spd}>
+                <line x1="116" y1={y} x2="126" y2={y} stroke={hudColor} strokeWidth="1.5" />
+                <text
+                  x="110"
+                  y={y + 4}
+                  textAnchor="end"
+                  fill={hudColor}
+                  fontSize="11"
+                  fontFamily="monospace"
+                >
+                  {spd.toFixed(1)}
+                </text>
+              </g>
+            );
+          })}
+        </g>
+        <text x="86" y="102" textAnchor="middle" fill={hudColor} fontSize="10" fontFamily="monospace">
+          GS m/s
+        </text>
+        <rect
+          x="52"
+          y="238"
+          width="66"
+          height="24"
+          rx="2"
+          fill="rgba(2,6,23,0.72)"
+          stroke={hudColor}
+          strokeWidth="1.6"
+        />
+        <text
+          x="85"
+          y="254"
+          textAnchor="middle"
+          fill={hudColor}
+          fontSize="12.5"
+          fontFamily="monospace"
+          fontWeight="700"
+        >
+          {groundSpeed.toFixed(2)}
+        </text>
+
+        {/* Right Altitude Tape (m) */}
+        <g clipPath="url(#alt-tape-clip)">
+          <line x1="674" y1="110" x2="674" y2="390" stroke={hudColor} strokeWidth="1.5" />
+          {altTicks.map((alt) => {
+            const y = 250 - (alt - altitudeM) * HUD_CONSTANTS.altitudePxPerM;
+            return (
+              <g key={alt}>
+                <line x1="674" y1={y} x2="684" y2={y} stroke={hudColor} strokeWidth="1.5" />
+                <text
+                  x="690"
+                  y={y + 4}
+                  textAnchor="start"
+                  fill={hudColor}
+                  fontSize="11"
+                  fontFamily="monospace"
+                >
+                  {alt.toFixed(1)}
+                </text>
+              </g>
+            );
+          })}
+        </g>
+        <text x="716" y="102" textAnchor="middle" fill={hudColor} fontSize="10" fontFamily="monospace">
+          ALT m
+        </text>
+        <rect
+          x="682"
+          y="238"
+          width="68"
+          height="24"
+          rx="2"
+          fill="rgba(2,6,23,0.72)"
+          stroke={hudColor}
+          strokeWidth="1.6"
+        />
+        <text
+          x="716"
+          y="254"
+          textAnchor="middle"
+          fill={hudColor}
+          fontSize="12.5"
+          fontFamily="monospace"
+          fontWeight="700"
+        >
+          {altitudeM.toFixed(2)}
+        </text>
+        {/* AGL & VSI Digital Readouts */}
+        <text x="682" y="280" fill="#facc15" fontSize="10.5" fontFamily="monospace" fontWeight="700">
+          AGL {aglM.toFixed(2)}m
+        </text>
+        <text x="682" y="295" fill={hudColor} fontSize="10.5" fontFamily="monospace">
+          VSI {vz >= 0 ? "+" : ""}
+          {vz.toFixed(2)}
+        </text>
+
+        {/* Corner Tactical Brackets */}
+        <path d="M 18 42 L 18 18 L 42 18" fill="none" stroke={hudDim} strokeWidth="1.6" />
+        <path d="M 758 18 L 782 18 L 782 42" fill="none" stroke={hudDim} strokeWidth="1.6" />
+        <path d="M 18 458 L 18 482 L 42 482" fill="none" stroke={hudDim} strokeWidth="1.6" />
+        <path d="M 758 482 L 782 482 L 782 458" fill="none" stroke={hudDim} strokeWidth="1.6" />
+      </svg>
+
+      {/* Top-Left Flight Telemetry Pill Stack */}
+      <div className="pointer-events-none absolute left-3 top-3 flex flex-col gap-1 font-mono text-[11px]">
+        <div className="flex items-center gap-1.5 rounded bg-slate-950/75 px-2 py-0.5 text-emerald-300 ring-1 ring-emerald-500/40">
+          <span className="font-bold">{telemetry?.mode ?? "IDLE"}</span>
+          <span className="text-slate-400">|</span>
+          <span>
+            WS-CMD: {wsTeleopConnected ? (latencyMs !== null ? `${latencyMs}ms` : "LIVE") : "REST"}
+          </span>
+        </div>
+        {telemetry && (
+          <div className="rounded bg-slate-950/65 px-2 py-0.5 text-[10px] text-emerald-200/90">
+            POS ({telemetry.pose.x.toFixed(2)}, {telemetry.pose.y.toFixed(2)},{" "}
+            {telemetry.pose.z.toFixed(2)}) m
+          </div>
+        )}
+      </div>
+
+      {/* Center Alert Banners (E-Stop / Geofence / Budget) */}
+      {(estopActive || geofenceClamped || budgetExhausted) && (
+        <div className="pointer-events-none absolute left-1/2 top-20 -translate-x-1/2 space-y-1 text-center font-mono">
+          {estopActive && (
+            <div className="rounded bg-red-600/90 px-3 py-1 text-xs font-bold tracking-wider text-white shadow">
+              EMERGENCY STOP ENGAGED — CLICK RESET TO RE-ARM
+            </div>
+          )}
+          {budgetExhausted && !estopActive && (
+            <div className="rounded bg-amber-500/90 px-3 py-1 text-xs font-bold tracking-wider text-slate-950 shadow">
+              60s FLIGHT BUDGET EXHAUSTED — CLICK RESET TO RECHARGE
+            </div>
+          )}
+          {geofenceClamped && (
+            <div className="rounded bg-amber-500/85 px-2.5 py-0.5 text-[11px] font-bold text-slate-950">
+              GEOFENCE BOUNDARY CLAMP
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Bottom-Left Controls Hint */}
+      <div className="pointer-events-none absolute bottom-3 left-3 rounded bg-slate-950/75 px-2.5 py-1 font-mono text-[10px] text-emerald-300/90 ring-1 ring-emerald-500/30">
+        [WASD] Move • [SPACE / R] Climb • [SHIFT / F] Descend • [Q / E] Yaw • [ESC] E-STOP
+      </div>
+
+      {/* Bottom-Right Downward ArUco Camera Picture-in-Picture */}
+      <div className="absolute bottom-3 right-3 flex flex-col items-end gap-1.5">
+        <button
+          type="button"
+          onClick={onTogglePip}
+          className="rounded bg-slate-950/85 px-2 py-0.5 font-mono text-[10px] text-amber-300 ring-1 ring-amber-400/50 hover:bg-slate-900"
+        >
+          {showDownwardPip ? "Hide Down Cam" : "Show ArUco Cam"} ({detectedIds.size}/
+          {expectedMarkerIds.length})
+        </button>
+
+        {showDownwardPip && (
+          <div className="w-48 overflow-hidden rounded-lg border border-amber-400/50 bg-black shadow-xl">
+            <div className="flex items-center justify-between bg-slate-950/90 px-2 py-0.5 font-mono text-[9px] text-amber-300">
+              <span>DOWNWARD ARUCO</span>
+              <div className="flex gap-1">
+                {expectedMarkerIds.map((id) => (
+                  <span
+                    key={id}
+                    className={`rounded px-1 ${
+                      detectedIds.has(id)
+                        ? "bg-emerald-500/30 text-emerald-300"
+                        : "bg-slate-800 text-slate-500"
+                    }`}
+                  >
+                    {id}
+                  </span>
+                ))}
+              </div>
+            </div>
+            {cameras ? (
+              <img
+                src={`data:image/jpeg;base64,${cameras.downward.jpeg_b64}`}
+                alt="Downward ArUco Camera PiP"
+                className="aspect-[4/3] w-full object-cover"
+              />
+            ) : (
+              <div className="flex aspect-[4/3] items-center justify-center text-[10px] text-slate-500">
+                Waiting...
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

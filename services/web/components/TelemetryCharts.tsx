@@ -17,7 +17,7 @@ interface MiniChartProps {
 }
 
 const CHART_WIDTH = 300;
-const CHART_HEIGHT = 84;
+const CHART_HEIGHT = 96;
 const CHART_PAD_Y = 8;
 
 function SparklineChart({ title, unit, series, minSpan = 1.0 }: MiniChartProps) {
@@ -47,8 +47,8 @@ function SparklineChart({ title, unit, series, minSpan = 1.0 }: MiniChartProps) 
   };
 
   return (
-    <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
-      <div className="mb-1 flex items-center justify-between text-[11px]">
+    <div className="flex min-h-0 flex-col justify-between rounded-lg border border-slate-800 bg-slate-950/75 p-2.5">
+      <div className="flex items-center justify-between text-[11px]">
         <span className="font-semibold text-slate-200">{title}</span>
         <span className="font-mono text-[10px] text-slate-400">
           [{minVal.toFixed(1)}, {maxVal.toFixed(1)}] {unit}
@@ -56,7 +56,7 @@ function SparklineChart({ title, unit, series, minSpan = 1.0 }: MiniChartProps) 
       </div>
       <svg
         viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
-        className="h-20 w-full overflow-visible"
+        className="my-1 min-h-0 w-full flex-1 overflow-visible"
         preserveAspectRatio="none"
       >
         <line
@@ -73,12 +73,12 @@ function SparklineChart({ title, unit, series, minSpan = 1.0 }: MiniChartProps) 
             key={s.label}
             fill="none"
             stroke={s.color}
-            strokeWidth={1.75}
+            strokeWidth={1.8}
             points={toPoints(s.values)}
           />
         ))}
       </svg>
-      <div className="mt-1 flex flex-wrap gap-3 text-[10px] font-mono">
+      <div className="flex flex-wrap gap-2.5 font-mono text-[10px]">
         {series.map((s) => {
           const latest = s.values.length > 0 ? s.values[s.values.length - 1] : 0;
           return (
@@ -100,16 +100,19 @@ interface TelemetryChartsProps {
   history: TelemetryFrame[];
 }
 
-/** Real-time sensor charts for Altitude/Rangefinder, Attitude, IMU Accel, and IMU Gyro. */
+/** Full-height 4-channel live sensor charts fitting zero-scroll cockpit grids. */
 export function TelemetryCharts({ history }: TelemetryChartsProps) {
   return (
-    <section className="rounded-xl border border-cockpit-border bg-cockpit-panel p-3">
-      <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-300">
-        Live Sensor Telemetry
-      </h2>
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+    <section className="flex h-full min-h-0 flex-col rounded-xl border border-cockpit-border bg-cockpit-panel p-2.5">
+      <div className="mb-1.5 flex items-center justify-between">
+        <h2 className="font-mono text-[10px] font-bold uppercase tracking-widest text-slate-300">
+          Live Sensor Telemetry
+        </h2>
+        <span className="font-mono text-[10px] text-slate-500">{history.length} samples</span>
+      </div>
+      <div className="grid min-h-0 flex-1 grid-cols-2 gap-2 lg:grid-cols-4">
         <SparklineChart
-          title="Altitude & 1D Rangefinder"
+          title="Altitude & Rangefinder"
           unit="m"
           minSpan={1.5}
           series={[
@@ -122,7 +125,7 @@ export function TelemetryCharts({ history }: TelemetryChartsProps) {
           ]}
         />
         <SparklineChart
-          title="Attitude (Roll / Pitch / Yaw)"
+          title="Attitude (R/P/Y)"
           unit="deg"
           minSpan={20}
           series={[

@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { CompactFlightDeck } from "@/components/CompactFlightDeck";
 import { DroneViewport3D } from "@/components/DroneViewport3D";
-import { DualCameraHud } from "@/components/DualCameraHud";
+import { FighterJetHud } from "@/components/FighterJetHud";
+import { PrimaryFlightDisplay } from "@/components/PrimaryFlightDisplay";
 import { ReplayPanel } from "@/components/ReplayPanel";
+import { SensorsSuiteView } from "@/components/SensorsSuiteView";
 import { TelemetryCharts } from "@/components/TelemetryCharts";
-import { TeleopControls } from "@/components/TeleopControls";
 import {
   fetchHealth,
   fetchPublicConfig,
@@ -29,13 +31,15 @@ import {
   type PublicConfig,
   type TelemetryFrame,
 } from "@/lib/contracts";
+import { useTeleopControl } from "@/lib/useTeleopControl";
 
-type ViewMode = "live" | "replay";
+type CockpitScreen = "flight" | "arena" | "sensors" | "replay";
 
 export default function CockpitPage() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [config, setConfig] = useState<PublicConfig | null>(null);
-  const [viewMode, setViewMode] = useState<ViewMode>("live");
+  const [screen, setScreen] = useState<CockpitScreen>("flight");
+  const [showDownwardPip, setShowDownwardPip] = useState(true);
   const [telemWsConnected, setTelemWsConnected] = useState(false);
   const [camWsConnected, setCamWsConnected] = useState(false);
 
@@ -50,6 +54,13 @@ export default function CockpitPage() {
   const [replayPlaying, setReplayPlaying] = useState(false);
   const [replaySpeed, setReplaySpeed] = useState(1);
   const [replayLoading, setReplayLoading] = useState(false);
+
+  const isReplayOnly = health?.sim_mode === "replay";
+  const isReplayScreen = screen === "replay";
+  const teleopEnabled = !isReplayOnly && !isReplayScreen;
+
+  // Global low-latency WebSocket teleoperation active across Flight HUD, 3D Arena, and Sensors
+  const teleop = useTeleopControl(config, teleopEnabled);
 
   const loadEpisodes = useCallback(async () => {
     try {
@@ -72,10 +83,10 @@ export default function CockpitPage() {
         setHealth(h);
         setConfig(cfg);
         if (h.sim_mode === "replay") {
-          setViewMode("replay");
+          setScreen("replay");
         }
       } catch {
-        // Retry handled on next poll
+        // Retry handled by poll
       }
     };
     void bootstrap();
@@ -87,7 +98,7 @@ export default function CockpitPage() {
           if (active) setHealth(h);
         })
         .catch(() => undefined);
-    }, 4000);
+    }, 5000);
 
     return () => {
       active = false;
@@ -95,9 +106,26 @@ export default function CockpitPage() {
     };
   }, [loadEpisodes]);
 
-  // Live WebSocket subscriptions
+  // Quick numeric screen switching (keys 1-4 when not typing in an input)
   useEffect(() => {
-    if (viewMode !== "live" || health?.sim_mode === "replay") {
+    const onSwitchKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+      if (event.key === "1" && !isReplayOnly) setScreen("flight");
+      else if (event.key === "2" && !isReplayOnly) setScreen("arena");
+      else if (event.key === "3" && !isReplayOnly) setScreen("sensors");
+      else if (event.key === "4") {
+        setScreen("replay");
+        void loadEpisodes();
+      }
+    };
+    window.addEventListener("keydown", onSwitchKey);
+    return () => window.removeEventListener("keydown", onSwitchKey);
+  }, [isReplayOnly, loadEpisodes]);
+
+  // Live Telemetry & Camera WebSocket subscriptions
+  useEffect(() => {
+    if (isReplayOnly) {
       setTelemWsConnected(false);
       setCamWsConnected(false);
       return;
@@ -133,7 +161,7 @@ export default function CockpitPage() {
               : next;
           });
         } catch {
-          // Ignore malformed frames
+          // Ignore malformed payloads
         }
       };
     };
@@ -153,7 +181,7 @@ export default function CockpitPage() {
           const bundle = JSON.parse(String(event.data)) as CameraBundle;
           setCameras(bundle);
         } catch {
-          // Ignore malformed frames
+          // Ignore malformed payloads
         }
       };
     };
@@ -168,11 +196,11 @@ export default function CockpitPage() {
       telemWs?.close();
       camWs?.close();
     };
-  }, [viewMode, health?.sim_mode]);
+  }, [isReplayOnly]);
 
-  // Load selected replay detail
+  // Load selected replay episode
   useEffect(() => {
-    if (!selectedRunId || viewMode !== "replay") return;
+    if (!selectedRunId || !isReplayScreen) return;
     let active = true;
     setReplayLoading(true);
     setReplayPlaying(false);
@@ -189,7 +217,7 @@ export default function CockpitPage() {
     return () => {
       active = false;
     };
-  }, [selectedRunId, viewMode]);
+  }, [selectedRunId, isReplayScreen]);
 
   const replayFrames = useMemo<TelemetryFrame[]>(() => {
     if (!replayDetail) return [];
@@ -198,7 +226,6 @@ export default function CockpitPage() {
     );
   }, [replayDetail]);
 
-  // Replay playback timer
   useEffect(() => {
     if (!replayPlaying || replayFrames.length === 0) return;
     const intervalMs = Math.max(16, Math.round(1000 / (REPLAY_TICK_BASE_HZ * replaySpeed)));
@@ -214,45 +241,79 @@ export default function CockpitPage() {
     return () => window.clearInterval(timer);
   }, [replayPlaying, replaySpeed, replayFrames.length]);
 
-  const isReplay = viewMode === "replay";
-  const activeTelemetry = isReplay ? (replayFrames[replayIndex] ?? null) : liveTelemetry;
+  const activeTelemetry = isReplayScreen ? (replayFrames[replayIndex] ?? null) : liveTelemetry;
   const activeHistory = useMemo(() => {
-    if (!isReplay) return liveHistory;
+    if (!isReplayScreen) return liveHistory;
     const start = Math.max(0, replayIndex - TELEMETRY_HISTORY_MAX_POINTS + 1);
     return replayFrames.slice(start, replayIndex + 1);
-  }, [isReplay, liveHistory, replayFrames, replayIndex]);
+  }, [isReplayScreen, liveHistory, replayFrames, replayIndex]);
 
   const activeTrail = useMemo(() => {
-    if (!isReplay) return liveHistory;
+    if (!isReplayScreen) return liveHistory;
     return replayFrames.slice(0, replayIndex + 1);
-  }, [isReplay, liveHistory, replayFrames, replayIndex]);
+  }, [isReplayScreen, liveHistory, replayFrames, replayIndex]);
 
   const budgetTotal = config?.timing.autonomy_budget_s ?? 60.0;
   const budgetRem = activeTelemetry?.budget_remaining_s ?? budgetTotal;
   const budgetPct = Math.max(0, Math.min(100, (budgetRem / budgetTotal) * 100));
+  const expectedMarkers = config?.landing_pad.aruco_marker_ids ?? [0, 1, 2, 3];
+
+  const navTabs: ReadonlyArray<{ id: CockpitScreen; label: string; keyHint: string; disabled?: boolean }> = [
+    { id: "flight", label: "Flight HUD", keyHint: "1", disabled: isReplayOnly },
+    { id: "arena", label: "3D Arena", keyHint: "2", disabled: isReplayOnly },
+    { id: "sensors", label: "Sensors & Cams", keyHint: "3", disabled: isReplayOnly },
+    { id: "replay", label: "Replay & Audit", keyHint: "4" },
+  ];
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-[1600px] flex-col gap-3 p-3">
-      {/* Top Status & Navigation Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cockpit-border bg-cockpit-panel px-4 py-2.5">
-        <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-400/20 text-amber-300 ring-1 ring-amber-400/40 font-bold">
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-cockpit-bg p-2.5 gap-2.5">
+      {/* Compact Zero-Scroll Top Avionics Navigation Bar */}
+      <header className="flex h-12 shrink-0 items-center justify-between gap-3 rounded-xl border border-cockpit-border bg-cockpit-panel px-3">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-400/20 font-mono text-xs font-extrabold text-amber-300 ring-1 ring-amber-400/40">
             CG
           </div>
-          <div>
-            <h1 className="text-sm font-bold tracking-tight text-white">
-              CitrusGuard-Sim <span className="font-normal text-slate-400">Cockpit</span>
-            </h1>
-            <p className="font-mono text-[10px] text-slate-400">
-              {config ? `${config.mission_name} • Phase ${config.phase}` : "Connecting to API..."}
+          <div className="leading-tight">
+            <h1 className="text-xs font-bold tracking-tight text-white">CitrusGuard-Sim</h1>
+            <p className="font-mono text-[9px] text-slate-400">
+              {config ? `${config.mission_name} • P${config.phase}` : "Connecting..."}
             </p>
           </div>
+
+          {/* Dedicated Multi-Screen Switcher */}
+          <nav className="ml-2 flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-950 p-0.5">
+            {navTabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                disabled={tab.disabled}
+                onClick={() => {
+                  setScreen(tab.id);
+                  if (tab.id === "replay") void loadEpisodes();
+                }}
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                  screen === tab.id
+                    ? "bg-sky-500 text-slate-950 shadow-sm"
+                    : "text-slate-300 hover:bg-slate-800 disabled:opacity-35"
+                }`}
+              >
+                <span
+                  className={`rounded px-1 font-mono text-[9px] ${
+                    screen === tab.id ? "bg-slate-950/20 text-slate-950" : "bg-slate-800 text-slate-400"
+                  }`}
+                >
+                  {tab.keyHint}
+                </span>
+                {tab.label}
+              </button>
+            ))}
+          </nav>
         </div>
 
-        {/* Autonomy Budget Gauge */}
-        <div className="flex min-w-[210px] flex-col gap-1">
-          <div className="flex items-center justify-between font-mono text-[11px]">
-            <span className="text-slate-400">AUTONOMY BUDGET</span>
+        {/* Center 60s Flight Budget Bar */}
+        <div className="hidden min-w-[190px] flex-col gap-0.5 xl:flex">
+          <div className="flex items-center justify-between font-mono text-[10px]">
+            <span className="text-slate-400">FLIGHT TIMER</span>
             <span className={budgetRem < 10 ? "font-bold text-red-400" : "text-amber-300"}>
               {budgetRem.toFixed(1)}s / {budgetTotal.toFixed(0)}s
             </span>
@@ -265,119 +326,148 @@ export default function CockpitPage() {
           </div>
         </div>
 
-        {/* Mode Switches & Health Pills */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Right Telemetry Status & Quick Links */}
+        <div className="flex items-center gap-1.5 font-mono text-[10px]">
           <span
-            className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
+            className={`rounded px-2 py-0.5 font-bold ${
               activeTelemetry?.safety.estop_active
-                ? "bg-red-500/20 text-red-300 ring-1 ring-red-500"
+                ? "bg-red-500/25 text-red-300 ring-1 ring-red-500"
                 : "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/40"
             }`}
           >
-            MODE: {activeTelemetry?.mode ?? "WAITING"}
+            {activeTelemetry?.mode ?? "IDLE"}
           </span>
 
-          {activeTelemetry?.safety.geofence_clamped && (
-            <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-amber-300 ring-1 ring-amber-500">
-              GEOFENCE CLAMP
-            </span>
+          {!isReplayOnly && (
+            <>
+              <span
+                className={`rounded px-1.5 py-0.5 ${
+                  teleop.wsConnected ? "bg-emerald-500/20 text-emerald-300" : "bg-slate-800 text-slate-500"
+                }`}
+                title="Low-latency WebSocket teleop RTT"
+              >
+                CMD {teleop.wsConnected ? (teleop.latencyMs ? `${teleop.latencyMs}ms` : "WS") : "OFF"}
+              </span>
+              <span
+                className={`rounded px-1.5 py-0.5 ${
+                  telemWsConnected ? "bg-sky-500/20 text-sky-300" : "bg-slate-800 text-slate-500"
+                }`}
+              >
+                TEL
+              </span>
+              <span
+                className={`rounded px-1.5 py-0.5 ${
+                  camWsConnected ? "bg-sky-500/20 text-sky-300" : "bg-slate-800 text-slate-500"
+                }`}
+              >
+                CAM
+              </span>
+            </>
           )}
-
-          <span
-            className={`rounded px-2 py-0.5 font-mono text-[10px] ${
-              telemWsConnected ? "bg-sky-500/20 text-sky-300" : "bg-slate-800 text-slate-500"
-            }`}
-          >
-            TELEM {telemWsConnected ? "ON" : "OFF"}
-          </span>
-          <span
-            className={`rounded px-2 py-0.5 font-mono text-[10px] ${
-              camWsConnected ? "bg-sky-500/20 text-sky-300" : "bg-slate-800 text-slate-500"
-            }`}
-          >
-            CAMS {camWsConnected ? "ON" : "OFF"}
-          </span>
-
-          <div className="ml-1 flex rounded-lg border border-slate-700 bg-slate-900 p-0.5">
-            <button
-              type="button"
-              disabled={health?.sim_mode === "replay"}
-              onClick={() => setViewMode("live")}
-              className={`rounded px-2.5 py-1 text-xs font-semibold transition ${
-                viewMode === "live"
-                  ? "bg-sky-500 text-slate-950"
-                  : "text-slate-400 hover:text-slate-200 disabled:opacity-40"
-              }`}
-            >
-              Live
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setViewMode("replay");
-                void loadEpisodes();
-              }}
-              className={`rounded px-2.5 py-1 text-xs font-semibold transition ${
-                viewMode === "replay"
-                  ? "bg-sky-500 text-slate-950"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              Replay
-            </button>
-          </div>
 
           <Link
             href="/training"
-            className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-300 hover:border-sky-500 hover:text-sky-200"
+            className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] text-slate-300 hover:border-sky-500 hover:text-sky-200"
           >
-            Training Studio →
+            Training →
           </Link>
         </div>
       </header>
 
-      {/* Main Split Cockpit */}
-      <main className="grid flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
-        <div className="flex flex-col gap-3 lg:col-span-7">
-          <DroneViewport3D telemetry={activeTelemetry} config={config} trail={activeTrail} />
-          <TeleopControls
-            config={config}
-            telemetry={activeTelemetry}
-            disabled={isReplay || health?.sim_mode === "replay"}
-            onEpisodeSaved={() => void loadEpisodes()}
-          />
-        </div>
+      {/* Main Zero-Scroll Screen Stage */}
+      <main className="min-h-0 flex-1 overflow-hidden">
+        {screen === "flight" && (
+          <div className="grid h-full min-h-0 grid-cols-12 gap-2.5">
+            {/* Left/Center 8 cols: Full Fighter-Jet FPV HUD */}
+            <div className="col-span-12 min-h-0 lg:col-span-8">
+              <FighterJetHud
+                cameras={cameras}
+                telemetry={activeTelemetry}
+                expectedMarkerIds={expectedMarkers}
+                latencyMs={teleop.latencyMs}
+                wsTeleopConnected={teleop.wsConnected}
+                showDownwardPip={showDownwardPip}
+                onTogglePip={() => setShowDownwardPip((v) => !v)}
+              />
+            </div>
 
-        <div className="flex flex-col gap-3 lg:col-span-5">
-          <DualCameraHud
+            {/* Right 4 cols: Primary Flight Display + Compact Flight Controls */}
+            <div className="col-span-12 flex min-h-0 flex-col gap-2.5 overflow-hidden lg:col-span-4">
+              <PrimaryFlightDisplay telemetry={activeTelemetry} />
+              <CompactFlightDeck
+                config={config}
+                telemetry={activeTelemetry}
+                teleop={teleop}
+                disabled={!teleopEnabled}
+                onEpisodeSaved={() => void loadEpisodes()}
+              />
+            </div>
+          </div>
+        )}
+
+        {screen === "arena" && (
+          <div className="grid h-full min-h-0 grid-cols-12 gap-2.5">
+            {/* Left 9 cols: Full-Height 3D Orchard Viewport */}
+            <div className="col-span-12 min-h-0 lg:col-span-9">
+              <DroneViewport3D telemetry={activeTelemetry} config={config} trail={activeTrail} />
+            </div>
+
+            {/* Right 3 cols: PFD + Flight Deck */}
+            <div className="col-span-12 flex min-h-0 flex-col gap-2.5 overflow-hidden lg:col-span-3">
+              <PrimaryFlightDisplay telemetry={activeTelemetry} />
+              <CompactFlightDeck
+                config={config}
+                telemetry={activeTelemetry}
+                teleop={teleop}
+                disabled={!teleopEnabled}
+                onEpisodeSaved={() => void loadEpisodes()}
+              />
+            </div>
+          </div>
+        )}
+
+        {screen === "sensors" && (
+          <SensorsSuiteView
             cameras={cameras}
-            expectedMarkerIds={config?.landing_pad.aruco_marker_ids ?? [0, 1, 2, 3]}
-            isReplayMode={isReplay}
-            replayMarkers={activeTelemetry?.aruco_markers ?? []}
+            telemetry={activeTelemetry}
+            history={activeHistory}
+            expectedMarkerIds={expectedMarkers}
+            isReplayOnly={isReplayOnly}
           />
-          <TelemetryCharts history={activeHistory} />
-          <ReplayPanel
-            episodes={episodes}
-            selectedRunId={selectedRunId}
-            totalFrames={replayFrames.length}
-            currentIndex={replayIndex}
-            isPlaying={replayPlaying}
-            speedMultiplier={replaySpeed}
-            events={replayDetail?.events ?? []}
-            loading={replayLoading}
-            onRefresh={() => void loadEpisodes()}
-            onSelectEpisode={(id) => {
-              setSelectedRunId(id);
-              setViewMode("replay");
-            }}
-            onTogglePlay={() => setReplayPlaying((p) => !p)}
-            onSeek={(idx) => {
-              setReplayPlaying(false);
-              setReplayIndex(idx);
-            }}
-            onChangeSpeed={(spd) => setReplaySpeed(spd)}
-          />
-        </div>
+        )}
+
+        {screen === "replay" && (
+          <div className="grid h-full min-h-0 grid-cols-12 gap-2.5">
+            <div className="col-span-12 min-h-0 overflow-y-auto lg:col-span-4">
+              <ReplayPanel
+                episodes={episodes}
+                selectedRunId={selectedRunId}
+                totalFrames={replayFrames.length}
+                currentIndex={replayIndex}
+                isPlaying={replayPlaying}
+                speedMultiplier={replaySpeed}
+                events={replayDetail?.events ?? []}
+                loading={replayLoading}
+                onRefresh={() => void loadEpisodes()}
+                onSelectEpisode={(id) => setSelectedRunId(id)}
+                onTogglePlay={() => setReplayPlaying((p) => !p)}
+                onSeek={(idx) => {
+                  setReplayPlaying(false);
+                  setReplayIndex(idx);
+                }}
+                onChangeSpeed={(spd) => setReplaySpeed(spd)}
+              />
+            </div>
+            <div className="col-span-12 grid min-h-0 grid-rows-12 gap-2.5 lg:col-span-8">
+              <div className="row-span-7 min-h-0">
+                <DroneViewport3D telemetry={activeTelemetry} config={config} trail={activeTrail} />
+              </div>
+              <div className="row-span-5 min-h-0 overflow-hidden">
+                <TelemetryCharts history={activeHistory} />
+              </div>
+            </div>
+          </div>
+        )}
       </main>
     </div>
   );
