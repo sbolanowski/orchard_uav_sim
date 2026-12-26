@@ -1,10 +1,10 @@
 /** Named UI and transport constants preventing magic numbers in the cockpit. */
 
 export const DEFAULT_API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8100";
 
 export const DEFAULT_WS_BASE_URL =
-  process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:8000";
+  process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:8100";
 
 export const WS_RECONNECT_DELAY_MS = 1500;
 export const TELEOP_HEARTBEAT_INTERVAL_MS = 100;

@@ -25,7 +25,7 @@ cp .env.example .env
 docker compose --profile phase0 up --build
 ```
 
-Open **[http://localhost:3000](http://localhost:3000)** in your browser:
+Open **[http://localhost:3100](http://localhost:3100)** in your browser (API gateway on `http://localhost:8100`):
 - **3D Viewport:** Free *OrbitControls*, *Follow Drone*, and *Snap to Pad*.
 - **Dual Cameras:** Live `front_cam` and `downward_cam` with live OpenCV **4-ArUco** detection overlay (`IDs 0, 1, 2, 3`).
 - **Teleoperation:** `WASD` / Arrow keys (move), `Space`/`R` (climb), `Shift`/`F` (descend), `Q`/`E` (yaw), `Esc` (Emergency Stop), plus clickable on-screen controls.
@@ -37,7 +37,7 @@ Open **[http://localhost:3000](http://localhost:3000)** in your browser:
 docker compose --profile replay up --build
 ```
 
-Inspect recorded episodes (including the pre-packaged `sample_phase0_demo`) at **[http://localhost:3000](http://localhost:3000)** without running MuJoCo or OpenGL.
+Inspect recorded episodes (including the pre-packaged `sample_phase0_demo`) at **[http://localhost:3100](http://localhost:3100)** without running MuJoCo or OpenGL.
 
 ### 3. End-to-End Smoke Verification
 
