@@ -9,9 +9,9 @@ interface MasterCautionButtonProps {
 }
 
 /**
- * Aviation split-legend MASTER CAUTION / BATT annunciator pushbutton.
- * Illuminates and flashes amber when battery SOC drops to <= 20%; pressing
- * acknowledges the flash while keeping the caution legend steadily lit until recharged.
+ * Aviation split-legend RED MASTER CAUTION / BATT annunciator pushbutton.
+ * Illuminates and flashes red when battery SOC drops to <= 20%; pressing
+ * acknowledges the flash while remaining steadily lit red until recharged.
  */
 export function MasterCautionButton({
   active,
@@ -20,7 +20,6 @@ export function MasterCautionButton({
 }: MasterCautionButtonProps) {
   const [acknowledged, setAcknowledged] = useState(false);
 
-  // Automatically clear acknowledgment once battery is recharged above threshold
   useEffect(() => {
     if (!active) {
       setAcknowledged(false);
@@ -41,18 +40,18 @@ export function MasterCautionButton({
             ? `MASTER CAUTION: Low Battery (${socPct.toFixed(0)}%) — Click to acknowledge`
             : "MASTER CAUTION: BATT (activates at <= 20%)"
         }
-        className={`flex flex-col items-center justify-center rounded border px-2 py-0.5 leading-none transition ${
+        className={`flex w-[86px] shrink-0 flex-col items-center justify-center rounded border px-1.5 py-0.5 leading-none transition ${
           active
-            ? `border-amber-300 bg-amber-400 text-black shadow-[0_0_14px_rgba(251,191,36,0.75)] ${
+            ? `border-red-400 bg-red-600/90 text-white shadow-[0_0_11px_rgba(239,68,68,0.5)] ${
                 flashing ? "animate-pulse" : ""
               }`
-            : "border-amber-500/25 bg-[#090806] text-amber-500/35"
+            : "border-red-500/25 bg-[#0a0505] text-red-400/35"
         }`}
       >
-        <span className="text-[7.5px] font-extrabold tracking-wider">MASTER CAUT</span>
+        <span className="text-[7px] font-extrabold tracking-wider">MASTER CAUT</span>
         <span
-          className={`mt-0.5 border-t pt-0.5 text-[7px] font-bold tracking-widest ${
-            active ? "border-black/40 text-black" : "border-amber-500/20 text-amber-500/30"
+          className={`mt-0.5 w-full border-t pt-0.5 text-center text-[7px] font-bold tracking-widest ${
+            active ? "border-white/35 text-white" : "border-red-500/20 text-red-400/30"
           }`}
         >
           BATT
@@ -70,21 +69,21 @@ export function MasterCautionButton({
       title={
         active
           ? `MASTER CAUTION: Battery at ${socPct.toFixed(0)}% (<= 20%) — Click to acknowledge`
-          : "MASTER CAUTION annunciator: illuminates when BATT <= 20%"
+          : "MASTER CAUTION annunciator: illuminates red when BATT <= 20%"
       }
-      className={`flex h-full min-w-[96px] flex-col items-center justify-center rounded-lg border-2 px-2 py-1 leading-tight transition ${
+      className={`flex h-full min-w-[98px] flex-col items-center justify-center rounded-lg border-2 px-2 py-1 leading-tight transition ${
         active
-          ? `border-amber-200 bg-amber-400 text-black shadow-[0_0_20px_rgba(251,191,36,0.8)] ${
+          ? `border-red-300 bg-red-600/90 text-white shadow-[0_0_15px_rgba(239,68,68,0.55)] ${
               flashing ? "animate-pulse" : ""
             }`
-          : "border-amber-500/30 bg-[#080705] text-amber-500/35 hover:border-amber-500/45"
+          : "border-red-500/30 bg-[#0a0505] text-red-400/35 hover:border-red-500/45"
       }`}
     >
       <span className="text-[8.5px] font-extrabold uppercase tracking-wider">MASTER</span>
       <span className="text-[8.5px] font-extrabold uppercase tracking-wider">CAUTION</span>
       <span
         className={`mt-0.5 w-full border-t pt-0.5 text-center text-[8px] font-extrabold tracking-widest ${
-          active ? "border-black/45 text-black" : "border-amber-500/25 text-amber-500/30"
+          active ? "border-white/40 text-white" : "border-red-500/25 text-red-400/30"
         }`}
       >
         BATT {active ? `${socPct.toFixed(0)}%` : "≤20%"}

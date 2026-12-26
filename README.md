@@ -1,4 +1,4 @@
-# CitrusGuard-Sim
+# orchard_uav_sim
 
 An OS-agnostic, reproducible autonomous UAV simulation platform built with **MuJoCo**, **Python**, **FastAPI**, **Next.js**, and **MLflow**. Designed for a mini-orchard of **4–6 trees** with **3–5 lemons** per tree, a **60-second autonomy budget**, persistent anti-duplicate mapping, preventive Return-to-Pad (RTH), and precision landing on a **4-ArUco landing pad**.
 

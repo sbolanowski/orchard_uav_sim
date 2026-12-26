@@ -1,4 +1,4 @@
-name: citrusguard-sim
+name: orchard_uav_sim
 
 services:
   # ---------------------------------------------------------------------------

@@ -375,6 +375,9 @@ def _parse_world_config(raw: dict[str, Any]) -> WorldConfig:
             tree_collider_height_ratio=float(
                 _require_field(orchard_raw, "tree_collider_height_ratio", "world.orchard")
             ),
+            min_tree_gap_diameters=float(
+                _require_field(orchard_raw, "min_tree_gap_diameters", "world.orchard")
+            ),
         ),
         phase0_trees=parsed_trees,
     )

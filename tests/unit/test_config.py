@@ -79,3 +79,20 @@ def test_missing_required_field_raises_configuration_error(tmp_path: Path) -> No
 
     with pytest.raises(ConfigurationError, match="autonomy_budget_s"):
         load_app_config(config_dir=tmp_path / "configs")
+
+
+def test_trees_closer_than_one_full_tree_diameter_raise_configuration_error(
+    tmp_path: Path,
+) -> None:
+    """Trees violating the 1-full-tree-diameter clear gap rule are rejected."""
+    default_dir = resolve_default_config_dir()
+    shutil.copytree(default_dir, tmp_path / "configs")
+    orchard_yaml = tmp_path / "configs" / "constants" / "orchard.yaml"
+
+    data = yaml.safe_load(orchard_yaml.read_text(encoding="utf-8"))
+    data["phase0_trees"][1]["x_m"] = data["phase0_trees"][0]["x_m"] + 2.0
+    data["phase0_trees"][1]["y_m"] = data["phase0_trees"][0]["y_m"]
+    orchard_yaml.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    with pytest.raises(ConfigurationError, match="too close"):
+        load_app_config(config_dir=tmp_path / "configs")

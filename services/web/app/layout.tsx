@@ -11,9 +11,9 @@ const orbitron = Orbitron({
 });
 
 export const metadata: Metadata = {
-  title: "CitrusGuard-Sim | Tactical Orchard UAV Cockpit",
+  title: "orchard_uav_sim | Tactical UAV Cockpit",
   description:
-    "Phase 0 MuJoCo teleoperation cockpit, fighter-jet HUD, Airbus-style PFD, vector ArUco detection, and deterministic replay.",
+    "Phase 0 MuJoCo teleoperation cockpit, fighter-jet HUD, Airbus-style PFD, digital twin, vector ArUco detection, and deterministic replay.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

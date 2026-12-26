@@ -23,7 +23,7 @@ export const HUD_CONSTANTS = {
   compassPxPerDeg: 3.4,
   speedPxPerMps: 28,
   altitudePxPerM: 32,
-  pitchRungsDeg: [-20, -10, 10, 20] as const,
+  pitchRungsDeg: [-45, -30, -20, -10, 10, 20, 30, 45] as const,
 } as const;
 
 export const VIEWPORT_DEFAULTS = {

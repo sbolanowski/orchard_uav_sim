@@ -385,41 +385,44 @@ export function FighterJetHud({
         <path d="M 758 482 L 782 482 L 782 458" fill="none" stroke={hudDim} strokeWidth="1.6" />
       </svg>
 
-      {/* Top-Left Flight Telemetry Pill Stack */}
-      <div className="pointer-events-none absolute left-3 top-3 flex flex-col gap-1 font-mono text-[11px]">
-        <div className="flex items-center gap-1.5 rounded bg-slate-950/75 px-2 py-0.5 text-emerald-300 ring-1 ring-emerald-500/40">
-          <span className="font-bold">{telemetry?.mode ?? "IDLE"}</span>
-          <span className="text-slate-400">|</span>
+      {/* Top-Left Flight Telemetry Pill Stack (Mode, Latency, Resolution, Battery) */}
+      <div className="pointer-events-none absolute left-3 top-3 flex flex-col gap-1 text-[10.5px]">
+        <div className="flex items-center gap-1.5 rounded bg-black/80 px-2 py-0.5 text-emerald-300 ring-1 ring-emerald-300/35">
+          <span className="font-bold">{telemetry?.mode ?? "DISARMED"}</span>
+          <span className="text-emerald-300/40">|</span>
           <span>
             WS-CMD: {wsTeleopConnected ? (latencyMs !== null ? `${latencyMs}ms` : "LIVE") : "REST"}
           </span>
           {cameras && (
             <>
-              <span className="text-slate-400">|</span>
+              <span className="text-emerald-300/40">|</span>
               <span className="text-sky-300">
                 {cameras.front.width_px}x{cameras.front.height_px}
               </span>
             </>
           )}
         </div>
-        {telemetry && (
-          <div className="rounded bg-slate-950/65 px-2 py-0.5 text-[10px] text-emerald-200/90">
-            POS ({telemetry.pose.x.toFixed(2)}, {telemetry.pose.y.toFixed(2)},{" "}
-            {telemetry.pose.z.toFixed(2)}) m
-          </div>
-        )}
         <div
           className={`rounded px-2 py-0.5 text-[10px] font-bold ring-1 ${
-            battery?.critical
+            battery?.low_warning
               ? "bg-red-950/85 text-red-300 ring-red-500/70"
-              : battery?.low_warning
-                ? "bg-amber-950/85 text-amber-300 ring-amber-500/60"
-                : "bg-slate-950/75 text-emerald-300 ring-emerald-500/40"
+              : "bg-black/80 text-emerald-300 ring-emerald-300/35"
           }`}
         >
           BAT {batPct.toFixed(0)}% • {batV.toFixed(1)}V • {batA.toFixed(1)}A • {batRem.toFixed(1)}s
         </div>
       </div>
+
+      {/* Top-Right RGB ENU Position Readout (X=Red, Y=Green, Z=Blue) */}
+      {telemetry && (
+        <div className="pointer-events-none absolute right-3 top-3 flex items-center gap-2 rounded bg-black/80 px-2.5 py-1 text-[10.5px] font-bold ring-1 ring-emerald-300/30">
+          <span className="text-emerald-300/60">POS</span>
+          <span className="text-red-400">X {telemetry.pose.x.toFixed(2)}</span>
+          <span className="text-emerald-400">Y {telemetry.pose.y.toFixed(2)}</span>
+          <span className="text-sky-400">Z {telemetry.pose.z.toFixed(2)}</span>
+          <span className="text-emerald-300/50">m</span>
+        </div>
+      )}
 
       {/* Center Alert Banners (Disarmed / E-Stop / Geofence / Battery) */}
       {(estopActive || !motorsArmed || geofenceClamped || budgetExhausted) && (

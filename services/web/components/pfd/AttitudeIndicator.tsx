@@ -15,9 +15,13 @@ const BOX_Y = 24;
 const BOX_WIDTH = 192;
 const BOX_HEIGHT = 204;
 const BOX_RADIUS = 22;
-const PITCH_PX_PER_DEG = 3.4;
+const PITCH_PX_PER_DEG = 2.6;
 const BANK_ARC_RADIUS = 84;
 const BANK_RECT_TICKS_DEG = [-30, -20, -10, 10, 20, 30] as const;
+const PITCH_RUNGS_DEG = [
+  -45, -40, -35, -30, -25, -20, -15, -10, -5, -2.5, 2.5, 5, 10, 15, 20, 25, 30, 35, 40, 45,
+] as const;
+const LABELED_PITCH_DEG = new Set([10, 20, 30, 40, 45]);
 
 /**
  * Centered rounded-rectangle Attitude Indicator featuring custom sky/ground gradients,
@@ -91,12 +95,13 @@ export function AttitudeIndicator({
             <line key={tx} x1={tx} y1="0" x2={tx} y2="5" stroke="#ffffff" strokeWidth="1.4" />
           ))}
 
-          {/* Pitch Ladder (±2.5°, ±5°, ±10°, ±20°) */}
-          {[-20, -10, -5, -2.5, 2.5, 5, 10, 20].map((deg) => {
+          {/* Pitch Ladder extending to ±45° (labeled at ±10°, ±20°, ±30°, ±40°, ±45°) */}
+          {PITCH_RUNGS_DEG.map((deg) => {
             const y = -deg * PITCH_PX_PER_DEG;
-            const isMajor = Math.abs(deg) === 10 || Math.abs(deg) === 20;
-            const isMid = Math.abs(deg) === 5;
-            const halfW = isMajor ? 28 : isMid ? 14 : 7;
+            const absDeg = Math.abs(deg);
+            const isLabeled = LABELED_PITCH_DEG.has(absDeg);
+            const isMid = absDeg % 5 === 0 && !isLabeled;
+            const halfW = isLabeled ? 28 : isMid ? 14 : 7;
             return (
               <g key={deg}>
                 <line
@@ -105,29 +110,29 @@ export function AttitudeIndicator({
                   x2={halfW}
                   y2={y}
                   stroke="#ffffff"
-                  strokeWidth={isMajor ? 1.8 : 1.4}
+                  strokeWidth={isLabeled ? 1.7 : 1.3}
                 />
-                {isMajor && (
+                {isLabeled && (
                   <>
                     <text
-                      x={-halfW - 8}
-                      y={y + 3.5}
+                      x={-halfW - 7}
+                      y={y + 3.2}
                       textAnchor="end"
                       fill="#ffffff"
-                      fontSize="9.5"
+                      fontSize="8.8"
                       fontWeight="700"
                     >
-                      {Math.abs(deg)}
+                      {absDeg}
                     </text>
                     <text
-                      x={halfW + 8}
-                      y={y + 3.5}
+                      x={halfW + 7}
+                      y={y + 3.2}
                       textAnchor="start"
                       fill="#ffffff"
-                      fontSize="9.5"
+                      fontSize="8.8"
                       fontWeight="700"
                     >
-                      {Math.abs(deg)}
+                      {absDeg}
                     </text>
                   </>
                 )}

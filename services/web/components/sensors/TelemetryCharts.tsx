@@ -16,9 +16,17 @@ interface MiniChartProps {
   minSpan?: number;
 }
 
-const CHART_WIDTH = 300;
-const CHART_HEIGHT = 96;
-const CHART_PAD_Y = 8;
+const CHART_WIDTH = 320;
+const CHART_HEIGHT = 104;
+const PLOT_LEFT = 46;
+const PLOT_RIGHT = 314;
+const PLOT_TOP = 10;
+const PLOT_BOTTOM = 94;
+
+// Standard robotics RGB axis color convention (X=Red, Y=Green, Z=Blue)
+const AXIS_X_RED = "#f87171";
+const AXIS_Y_GREEN = "#4ade80";
+const AXIS_Z_BLUE = "#38bdf8";
 
 function SparklineChart({ title, unit, series, minSpan = 1.0 }: MiniChartProps) {
   const allValues = series.flatMap((s) => s.values);
@@ -29,45 +37,78 @@ function SparklineChart({ title, unit, series, minSpan = 1.0 }: MiniChartProps) 
     minVal = mid - minSpan / 2;
     maxVal = mid + minSpan / 2;
   }
+  const midVal = (maxVal + minVal) / 2;
+  const plotW = PLOT_RIGHT - PLOT_LEFT;
+  const plotH = PLOT_BOTTOM - PLOT_TOP;
 
   const toPoints = (values: number[]): string => {
-    if (values.length < 2) {
-      return "";
-    }
+    if (values.length < 2) return "";
     const denomX = Math.max(1, values.length - 1);
     const spanY = Math.max(1e-6, maxVal - minVal);
     return values
       .map((val, idx) => {
-        const x = (idx / denomX) * CHART_WIDTH;
+        const x = PLOT_LEFT + (idx / denomX) * plotW;
         const normY = (val - minVal) / spanY;
-        const y = CHART_HEIGHT - CHART_PAD_Y - normY * (CHART_HEIGHT - CHART_PAD_Y * 2);
+        const y = PLOT_BOTTOM - normY * plotH;
         return `${x.toFixed(1)},${y.toFixed(1)}`;
       })
       .join(" ");
   };
 
+  const yTicks = [
+    { value: maxVal, y: PLOT_TOP },
+    { value: midVal, y: PLOT_TOP + plotH / 2 },
+    { value: minVal, y: PLOT_BOTTOM },
+  ];
+
   return (
-    <div className="flex min-h-0 flex-col justify-between rounded-lg border border-emerald-300/20 bg-black p-2.5">
-      <div className="flex items-center justify-between text-[11px]">
+    <div className="flex min-h-0 flex-col justify-between rounded-lg border border-emerald-300/20 bg-black p-2">
+      <div className="flex items-center justify-between text-[10.5px]">
         <span className="font-bold text-emerald-300">{title}</span>
-        <span className="font-mono text-[10px] text-emerald-300/55">
-          [{minVal.toFixed(1)}, {maxVal.toFixed(1)}] {unit}
-        </span>
+        <span className="text-[9.5px] font-bold text-emerald-300/65">({unit})</span>
       </div>
+
       <svg
         viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
         className="my-1 min-h-0 w-full flex-1 overflow-visible"
         preserveAspectRatio="none"
       >
+        {/* Left Y-Axis Spine */}
         <line
-          x1={0}
-          y1={CHART_HEIGHT / 2}
-          x2={CHART_WIDTH}
-          y2={CHART_HEIGHT / 2}
-          stroke="rgba(110, 231, 183, 0.16)"
-          strokeDasharray="3 3"
+          x1={PLOT_LEFT}
+          y1={PLOT_TOP}
+          x2={PLOT_LEFT}
+          y2={PLOT_BOTTOM}
+          stroke="rgba(110, 231, 183, 0.3)"
           strokeWidth={1}
         />
+
+        {/* Y-Axis Ticks, Units & Horizontal Gridlines */}
+        {yTicks.map((tick, idx) => (
+          <g key={idx}>
+            <line
+              x1={PLOT_LEFT - 3}
+              y1={tick.y}
+              x2={PLOT_RIGHT}
+              y2={tick.y}
+              stroke="rgba(110, 231, 183, 0.14)"
+              strokeDasharray="3 3"
+              strokeWidth={1}
+            />
+            <text
+              x={PLOT_LEFT - 5}
+              y={tick.y + 3}
+              textAnchor="end"
+              fill="rgba(110, 231, 183, 0.72)"
+              fontSize="8.5"
+              fontWeight="600"
+            >
+              {tick.value.toFixed(1)}
+            </text>
+          </g>
+        ))}
+
+        {/* Data Series Curves */}
         {series.map((s) => (
           <polyline
             key={s.label}
@@ -78,16 +119,17 @@ function SparklineChart({ title, unit, series, minSpan = 1.0 }: MiniChartProps) 
           />
         ))}
       </svg>
-      <div className="flex flex-wrap gap-2.5 font-mono text-[10px]">
+
+      <div className="flex flex-wrap gap-2.5 text-[9.5px]">
         {series.map((s) => {
           const latest = s.values.length > 0 ? s.values[s.values.length - 1] : 0;
           return (
-            <span key={s.label} className="flex items-center gap-1 text-emerald-300/85">
+            <span key={s.label} className="flex items-center gap-1" style={{ color: s.color }}>
               <span
                 className="inline-block h-2 w-2 rounded-full"
                 style={{ backgroundColor: s.color }}
               />
-              {s.label}: {latest.toFixed(2)}
+              {s.label}: {latest.toFixed(2)} {unit}
             </span>
           );
         })}
@@ -100,15 +142,15 @@ interface TelemetryChartsProps {
   history: TelemetryFrame[];
 }
 
-/** Full-height 4-channel live sensor charts styled in black & emerald-300. */
+/** Full-height 4-channel live sensor charts with Y-axis scales, units, and RGB axis colors. */
 export function TelemetryCharts({ history }: TelemetryChartsProps) {
   return (
     <section className="flex h-full min-h-0 flex-col rounded-xl border border-emerald-300/25 bg-cockpit-panel p-2.5">
       <div className="mb-1.5 flex items-center justify-between">
-        <h2 className="font-mono text-[10px] font-bold uppercase tracking-widest text-emerald-300">
+        <h2 className="text-[10px] font-bold uppercase tracking-widest text-emerald-300">
           Live Sensor Telemetry
         </h2>
-        <span className="font-mono text-[10px] text-emerald-300/50">{history.length} samples</span>
+        <span className="text-[10px] text-emerald-300/50">{history.length} samples</span>
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-2 gap-2 lg:grid-cols-4">
         <SparklineChart
@@ -116,7 +158,7 @@ export function TelemetryCharts({ history }: TelemetryChartsProps) {
           unit="m"
           minSpan={1.5}
           series={[
-            { label: "Z", color: "#6ee7b7", values: history.map((f) => f.pose.z) },
+            { label: "Z", color: AXIS_Z_BLUE, values: history.map((f) => f.pose.z) },
             {
               label: "RF",
               color: "#fde047",
@@ -129,13 +171,13 @@ export function TelemetryCharts({ history }: TelemetryChartsProps) {
           unit="deg"
           minSpan={20}
           series={[
-            { label: "R", color: "#fb7185", values: history.map((f) => f.pose.roll * RAD_TO_DEG) },
+            { label: "R", color: AXIS_X_RED, values: history.map((f) => f.pose.roll * RAD_TO_DEG) },
             {
               label: "P",
-              color: "#6ee7b7",
+              color: AXIS_Y_GREEN,
               values: history.map((f) => f.pose.pitch * RAD_TO_DEG),
             },
-            { label: "Y", color: "#38bdf8", values: history.map((f) => f.pose.yaw * RAD_TO_DEG) },
+            { label: "Y", color: AXIS_Z_BLUE, values: history.map((f) => f.pose.yaw * RAD_TO_DEG) },
           ]}
         />
         <SparklineChart
@@ -143,9 +185,9 @@ export function TelemetryCharts({ history }: TelemetryChartsProps) {
           unit="m/s²"
           minSpan={4}
           series={[
-            { label: "ax", color: "#f87171", values: history.map((f) => f.imu.ax) },
-            { label: "ay", color: "#6ee7b7", values: history.map((f) => f.imu.ay) },
-            { label: "az", color: "#38bdf8", values: history.map((f) => f.imu.az) },
+            { label: "ax", color: AXIS_X_RED, values: history.map((f) => f.imu.ax) },
+            { label: "ay", color: AXIS_Y_GREEN, values: history.map((f) => f.imu.ay) },
+            { label: "az", color: AXIS_Z_BLUE, values: history.map((f) => f.imu.az) },
           ]}
         />
         <SparklineChart
@@ -153,9 +195,9 @@ export function TelemetryCharts({ history }: TelemetryChartsProps) {
           unit="rad/s"
           minSpan={1.0}
           series={[
-            { label: "gx", color: "#fbbf24", values: history.map((f) => f.imu.gx) },
-            { label: "gy", color: "#6ee7b7", values: history.map((f) => f.imu.gy) },
-            { label: "gz", color: "#c084fc", values: history.map((f) => f.imu.gz) },
+            { label: "gx", color: AXIS_X_RED, values: history.map((f) => f.imu.gx) },
+            { label: "gy", color: AXIS_Y_GREEN, values: history.map((f) => f.imu.gy) },
+            { label: "gz", color: AXIS_Z_BLUE, values: history.map((f) => f.imu.gz) },
           ]}
         />
       </div>

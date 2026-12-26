@@ -494,14 +494,16 @@ export function DroneViewport3D({
       className={`relative flex min-h-0 flex-col overflow-hidden rounded-xl border border-emerald-300/25 bg-black ${className}`}
     >
       <div className="z-10 flex items-center justify-between border-b border-emerald-300/20 bg-cockpit-panel px-3 py-1.5">
-        <div className="flex items-center gap-2">
-          <h2 className="font-mono text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-            3D Orchard Arena
+        <div className="flex items-center gap-2.5">
+          <h2 className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+            Digital Twin
           </h2>
           {telemetry && (
-            <span className="font-mono text-[11px] text-emerald-300/75">
-              ENU ({telemetry.pose.x.toFixed(2)}, {telemetry.pose.y.toFixed(2)},{" "}
-              {telemetry.pose.z.toFixed(2)}) m
+            <span className="flex items-center gap-1.5 text-[10.5px] font-bold">
+              <span className="text-red-400">X {telemetry.pose.x.toFixed(2)}</span>
+              <span className="text-emerald-400">Y {telemetry.pose.y.toFixed(2)}</span>
+              <span className="text-sky-400">Z {telemetry.pose.z.toFixed(2)}</span>
+              <span className="text-emerald-300/50">m</span>
             </span>
           )}
         </div>

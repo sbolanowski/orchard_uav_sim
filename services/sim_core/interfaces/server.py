@@ -88,7 +88,7 @@ def create_sim_core_app() -> FastAPI:
         finally:
             runtime.stop()
 
-    app = FastAPI(title="CitrusGuard-Sim Core Runtime", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="orchard_uav_sim Core Runtime", version="0.1.0", lifespan=lifespan)
 
     @app.get("/health")
     def health() -> dict[str, object]:

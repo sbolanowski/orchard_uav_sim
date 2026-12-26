@@ -111,31 +111,31 @@ export function SensorMatrixPanel({
         </div>
       </div>
 
-      {/* Live Raw Kinematics & IMU */}
+      {/* Live Raw Kinematics & IMU (Standard RGB Axis Colors: X=Red, Y=Green, Z=Blue) */}
       <div className="grid grid-cols-2 gap-2 text-[9.5px]">
         <div className="rounded-lg border border-emerald-300/20 bg-black p-2">
           <div className="mb-1 font-bold text-emerald-300">POSE (ENU)</div>
-          <div className="text-emerald-300/85">X: {(telemetry?.pose.x ?? 0).toFixed(3)} m</div>
-          <div className="text-emerald-300/85">Y: {(telemetry?.pose.y ?? 0).toFixed(3)} m</div>
-          <div className="text-emerald-300/85">Z: {(telemetry?.pose.z ?? 0).toFixed(3)} m</div>
-          <div className="text-emerald-300/85">
+          <div className="text-red-400">X: {(telemetry?.pose.x ?? 0).toFixed(3)} m</div>
+          <div className="text-emerald-400">Y: {(telemetry?.pose.y ?? 0).toFixed(3)} m</div>
+          <div className="text-sky-400">Z: {(telemetry?.pose.z ?? 0).toFixed(3)} m</div>
+          <div className="text-red-400">
             R: {((telemetry?.pose.roll ?? 0) * RAD_TO_DEG).toFixed(1)}°
           </div>
-          <div className="text-emerald-300/85">
+          <div className="text-emerald-400">
             P: {((telemetry?.pose.pitch ?? 0) * RAD_TO_DEG).toFixed(1)}°
           </div>
-          <div className="text-emerald-300/85">
+          <div className="text-sky-400">
             Y: {((telemetry?.pose.yaw ?? 0) * RAD_TO_DEG).toFixed(1)}°
           </div>
         </div>
         <div className="rounded-lg border border-emerald-300/20 bg-black p-2">
           <div className="mb-1 font-bold text-emerald-300">IMU &amp; RANGE</div>
-          <div className="text-emerald-300/85">ax: {(telemetry?.imu.ax ?? 0).toFixed(2)}</div>
-          <div className="text-emerald-300/85">ay: {(telemetry?.imu.ay ?? 0).toFixed(2)}</div>
-          <div className="text-emerald-300/85">az: {(telemetry?.imu.az ?? 0).toFixed(2)}</div>
-          <div className="text-emerald-300/85">gx: {(telemetry?.imu.gx ?? 0).toFixed(2)}</div>
-          <div className="text-emerald-300/85">gy: {(telemetry?.imu.gy ?? 0).toFixed(2)}</div>
-          <div className="text-emerald-300">
+          <div className="text-red-400">ax: {(telemetry?.imu.ax ?? 0).toFixed(2)} m/s²</div>
+          <div className="text-emerald-400">ay: {(telemetry?.imu.ay ?? 0).toFixed(2)} m/s²</div>
+          <div className="text-sky-400">az: {(telemetry?.imu.az ?? 0).toFixed(2)} m/s²</div>
+          <div className="text-red-400">gx: {(telemetry?.imu.gx ?? 0).toFixed(2)} rad/s</div>
+          <div className="text-emerald-400">gy: {(telemetry?.imu.gy ?? 0).toFixed(2)} rad/s</div>
+          <div className="text-sky-400">
             RF: {(telemetry?.rangefinder.distance_m ?? 0).toFixed(2)}m{" "}
             {telemetry?.rangefinder.valid ? "✓" : "✕"}
           </div>

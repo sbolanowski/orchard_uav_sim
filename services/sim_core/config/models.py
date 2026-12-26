@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from sim_core.config.constants import (
@@ -400,15 +401,18 @@ class OrchardSpecConfig:
     lemon_radius_m: float
     tree_collider_radius_ratio: float = 0.95
     tree_collider_height_ratio: float = 1.28
+    min_tree_gap_diameters: float = 1.0
 
     def __post_init__(self) -> None:
-        """Validate orchard cardinalities and collider ratios."""
+        """Validate orchard cardinalities, collider ratios, and tree gap rules."""
         if self.min_trees < 1 or self.max_trees < self.min_trees:
             raise ConfigurationError("orchard tree counts are invalid.")
         if self.min_lemons_per_tree < 1 or self.max_lemons_per_tree < self.min_lemons_per_tree:
             raise ConfigurationError("orchard lemon counts are invalid.")
         if self.tree_collider_radius_ratio <= 0.0 or self.tree_collider_height_ratio <= 0.0:
             raise ConfigurationError("orchard tree collider ratios must be positive.")
+        if self.min_tree_gap_diameters < 0.0:
+            raise ConfigurationError("orchard.min_tree_gap_diameters must be non-negative.")
 
 
 @dataclass(frozen=True)
@@ -442,6 +446,26 @@ class WorldConfig:
     landing_pad: LandingPadConfig
     orchard: OrchardSpecConfig
     phase0_trees: tuple[TreePlacementConfig, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Enforce minimum inter-tree separation of `min_tree_gap_diameters` full tree widths."""
+        gap_factor = self.orchard.min_tree_gap_diameters
+        trees = self.phase0_trees
+        for i in range(len(trees)):
+            for j in range(i + 1, len(trees)):
+                t1 = trees[i]
+                t2 = trees[j]
+                dist_m = math.hypot(t1.x_m - t2.x_m, t1.y_m - t2.y_m)
+                full_tree_diameter_m = 2.0 * max(t1.canopy_radius_m, t2.canopy_radius_m)
+                min_center_dist_m = (
+                    t1.canopy_radius_m + t2.canopy_radius_m + gap_factor * full_tree_diameter_m
+                )
+                if dist_m < min_center_dist_m:
+                    raise ConfigurationError(
+                        f"Trees '{t1.tree_id}' and '{t2.tree_id}' are too close "
+                        f"({dist_m:.2f}m < required {min_center_dist_m:.2f}m for "
+                        f"{gap_factor:.1f} tree-diameter clear gap)."
+                    )
 
 
 @dataclass(frozen=True)

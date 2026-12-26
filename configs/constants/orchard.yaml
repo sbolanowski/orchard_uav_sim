@@ -16,46 +16,46 @@ landing_pad:
   crosshair_thickness_ratio: 0.012
   landing_tolerance_radius_m: 0.25
 
-# Realistic citrus trees positioned around the arena for Phase 0 visual parallax and orchard feel
+# Realistic citrus trees spaced with >= 1 full tree diameter clear gap around each tree
 phase0_trees:
   - tree_id: "citrus_01"
-    x_m: 4.2
-    y_m: 2.4
+    x_m: 4.6
+    y_m: 4.4
     trunk_height_m: 1.15
     trunk_radius_m: 0.11
     canopy_radius_m: 0.92
     lemon_count: 4
     rotation_rad: 0.35
   - tree_id: "citrus_02"
-    x_m: 4.6
-    y_m: -2.2
+    x_m: 4.8
+    y_m: -4.2
     trunk_height_m: 1.05
     trunk_radius_m: 0.10
     canopy_radius_m: 0.85
     lemon_count: 5
     rotation_rad: 1.60
   - tree_id: "citrus_03"
-    x_m: -3.8
-    y_m: 3.1
+    x_m: -4.4
+    y_m: 4.5
     trunk_height_m: 1.25
     trunk_radius_m: 0.12
-    canopy_radius_m: 0.98
+    canopy_radius_m: 0.95
     lemon_count: 4
     rotation_rad: 2.75
   - tree_id: "citrus_04"
-    x_m: -4.1
-    y_m: -2.8
+    x_m: -4.6
+    y_m: -4.4
     trunk_height_m: 1.10
     trunk_radius_m: 0.105
     canopy_radius_m: 0.88
     lemon_count: 3
     rotation_rad: 4.10
   - tree_id: "citrus_05"
-    x_m: 5.8
-    y_m: 0.1
+    x_m: 6.2
+    y_m: 0.0
     trunk_height_m: 1.20
     trunk_radius_m: 0.115
-    canopy_radius_m: 0.95
+    canopy_radius_m: 0.90
     lemon_count: 5
     rotation_rad: 5.20
 
@@ -69,3 +69,4 @@ orchard:
   lemon_radius_m: 0.055
   tree_collider_radius_ratio: 0.95
   tree_collider_height_ratio: 1.28
+  min_tree_gap_diameters: 1.0

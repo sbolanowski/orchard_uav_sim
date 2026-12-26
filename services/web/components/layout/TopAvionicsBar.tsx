@@ -21,7 +21,7 @@ interface TopAvionicsBarProps {
   camWsConnected: boolean;
 }
 
-/** Compact top avionics bar with screen navigation, 3S LiPo battery gauge, ARM toggle, and WS status. */
+/** Compact top avionics bar with screen tabs, 3S LiPo battery gauge, fixed-width ARM button, and red Master Caution. */
 export function TopAvionicsBar({
   config,
   screen,
@@ -49,7 +49,7 @@ export function TopAvionicsBar({
     disabled?: boolean;
   }> = [
     { id: "flight", label: "Flight HUD", keyHint: "1", disabled: isReplayOnly },
-    { id: "arena", label: "3D Arena", keyHint: "2", disabled: isReplayOnly },
+    { id: "arena", label: "Digital Twin", keyHint: "2", disabled: isReplayOnly },
     { id: "sensors", label: "Sensors & Cams", keyHint: "3", disabled: isReplayOnly },
     { id: "replay", label: "Replay & Audit", keyHint: "4" },
   ];
@@ -57,11 +57,11 @@ export function TopAvionicsBar({
   return (
     <header className="flex h-12 shrink-0 items-center justify-between gap-3 rounded-xl border border-emerald-300/25 bg-cockpit-panel px-3">
       <div className="flex items-center gap-2.5">
-        <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-emerald-300/50 bg-black text-xs font-extrabold text-emerald-300 shadow-[0_0_10px_rgba(110,231,183,0.2)]">
-          CG
+        <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-emerald-300/45 bg-black text-[10px] font-extrabold text-emerald-300">
+          OU
         </div>
         <div className="leading-tight">
-          <h1 className="text-[11px] font-bold tracking-wider text-emerald-300">CITRUSGUARD-SIM</h1>
+          <h1 className="text-[11px] font-bold tracking-wider text-emerald-300">orchard_uav_sim</h1>
           <p className="text-[9px] text-emerald-300/55">
             {config ? `${config.mission_name} • P${config.phase}` : "Connecting..."}
           </p>
@@ -76,7 +76,7 @@ export function TopAvionicsBar({
               onClick={() => onSelectScreen(tab.id)}
               className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[10px] font-semibold tracking-wide transition ${
                 screen === tab.id
-                  ? "bg-emerald-300 text-black shadow-[0_0_12px_rgba(110,231,183,0.3)]"
+                  ? "bg-emerald-300 text-black shadow-[0_0_8px_rgba(110,231,183,0.22)]"
                   : "text-emerald-300/75 hover:bg-emerald-300/15 hover:text-emerald-300 disabled:opacity-30"
               }`}
             >
@@ -95,20 +95,18 @@ export function TopAvionicsBar({
         </nav>
       </div>
 
-      {/* Simulated 3S LiPo Battery Gauge + Quick Arm Toggle */}
+      {/* Simulated 3S LiPo Battery Gauge + Fixed-Width ARM Button + Red Master Caution */}
       <div className="hidden items-center gap-2.5 xl:flex">
-        <div className="flex min-w-[240px] flex-col gap-0.5">
+        <div className="flex min-w-[230px] flex-col gap-0.5">
           <div className="flex items-center justify-between text-[9.5px]">
             <span className="text-emerald-300/80">
               BAT {batPct.toFixed(0)}% • {batVolt.toFixed(1)}V • {batCurr.toFixed(1)}A
             </span>
             <span
               className={
-                battery?.critical
+                battery?.low_warning
                   ? "font-bold text-red-400"
-                  : battery?.low_warning
-                    ? "font-bold text-amber-300"
-                    : "font-bold text-emerald-300"
+                  : "font-bold text-emerald-300"
               }
             >
               {batRem.toFixed(1)}s
@@ -117,11 +115,7 @@ export function TopAvionicsBar({
           <div className="h-1.5 w-full overflow-hidden rounded-full border border-emerald-300/20 bg-black">
             <div
               className={`h-full transition-all ${
-                battery?.critical
-                  ? "bg-red-500"
-                  : battery?.low_warning
-                    ? "bg-amber-400"
-                    : "bg-emerald-300"
+                battery?.low_warning ? "bg-red-500" : "bg-emerald-300"
               }`}
               style={{ width: `${Math.max(0, Math.min(100, batPct))}%` }}
             />
@@ -130,28 +124,20 @@ export function TopAvionicsBar({
 
         {!isReplayOnly && !isReplayScreen && (
           <div className="flex items-center gap-1.5">
-            <div
-              className="rounded-md p-[2px]"
-              style={{
-                backgroundImage:
-                  "repeating-linear-gradient(-45deg, rgba(110,231,183,0.9) 0px, rgba(110,231,183,0.9) 4px, #050807 4px, #050807 8px)",
-              }}
+            <button
+              type="button"
+              onClick={() => void setMotorsArmed(!motorsArmed).catch(() => undefined)}
+              disabled={
+                !motorsArmed && ((liveTelemetry?.safety.estop_active ?? false) || batRem <= 0)
+              }
+              className={`w-[116px] shrink-0 rounded-md border py-1 text-center text-[9.5px] font-extrabold uppercase tracking-wider transition disabled:opacity-35 ${
+                motorsArmed
+                  ? "border-emerald-300 bg-emerald-400/90 text-black shadow-[0_0_9px_rgba(110,231,183,0.36)] hover:bg-emerald-300"
+                  : "border-emerald-300/45 bg-black text-emerald-300 hover:bg-emerald-300/15"
+              }`}
             >
-              <button
-                type="button"
-                onClick={() => void setMotorsArmed(!motorsArmed).catch(() => undefined)}
-                disabled={
-                  !motorsArmed && ((liveTelemetry?.safety.estop_active ?? false) || batRem <= 0)
-                }
-                className={`rounded-[4px] px-2.5 py-1 text-[9.5px] font-extrabold uppercase tracking-wider transition disabled:opacity-35 ${
-                  motorsArmed
-                    ? "bg-emerald-400 text-black shadow-[0_0_12px_rgba(110,231,183,0.55)] hover:bg-emerald-300"
-                    : "bg-black text-emerald-300 hover:bg-emerald-300/15"
-                }`}
-              >
-                {motorsArmed ? "ARMED" : "ARM MOTORS"}
-              </button>
-            </div>
+              {motorsArmed ? "ARMED" : "ARM MOTORS"}
+            </button>
             <MasterCautionButton
               active={battery?.low_warning ?? false}
               socPct={batPct}

@@ -139,7 +139,7 @@ def create_api_app(
             await http_client_holder["client"].aclose()
 
     app = FastAPI(
-        title="CitrusGuard-Sim Public API Gateway",
+        title="orchard_uav_sim Public API Gateway",
         version="0.1.0",
         lifespan=lifespan,
     )
