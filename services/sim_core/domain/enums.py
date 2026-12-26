@@ -1,0 +1,32 @@
+"""Canonical domain enumerations shared across application and adapters."""
+
+from __future__ import annotations
+
+from enum import StrEnum
+
+
+class FlightMode(StrEnum):
+    """High-level operational mode of the simulated UAV."""
+
+    IDLE = "IDLE"
+    TELEOP = "TELEOP"
+    ESTOP = "ESTOP"
+
+
+class CameraId(StrEnum):
+    """Logical identifiers for onboard UAV cameras."""
+
+    FRONT = "front"
+    DOWNWARD = "downward"
+
+
+class EventType(StrEnum):
+    """Structured audit event categories written to `events.jsonl`."""
+
+    EPISODE_STARTED = "EPISODE_STARTED"
+    EPISODE_STOPPED = "EPISODE_STOPPED"
+    EPISODE_RESET = "EPISODE_RESET"
+    ESTOP_TRIGGERED = "ESTOP_TRIGGERED"
+    GEOFENCE_CLAMPED = "GEOFENCE_CLAMPED"
+    ARUCO_LOCKED = "ARUCO_LOCKED"
+    ARUCO_LOST = "ARUCO_LOST"

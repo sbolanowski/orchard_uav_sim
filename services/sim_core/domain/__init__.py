@@ -1,0 +1,67 @@
+"""Pure domain core package for CitrusGuard-Sim (zero external library imports)."""
+
+from __future__ import annotations
+
+from sim_core.domain.entities import (
+    AuditEvent,
+    CameraBundle,
+    CameraFrame,
+    DroneState,
+    EpisodeMetadata,
+    EpisodeSummary,
+    ImuSample,
+    RangefinderSample,
+    TelemetrySnapshot,
+)
+from sim_core.domain.enums import CameraId, EventType, FlightMode
+from sim_core.domain.exceptions import (
+    DomainError,
+    DomainValidationError,
+    EpisodeNotFoundError,
+    SafetyViolationError,
+)
+from sim_core.domain.ports import (
+    ArUcoDetectorPort,
+    EpisodeReaderPort,
+    EpisodeRecorderPort,
+    PhysicsEnginePort,
+)
+from sim_core.domain.value_objects import (
+    ArUcoDetection,
+    EulerAngles,
+    Pose3D,
+    SafetyStatus,
+    TeleopCommand,
+    Twist3D,
+    Vector3,
+)
+
+__all__ = [
+    "ArUcoDetection",
+    "ArUcoDetectorPort",
+    "AuditEvent",
+    "CameraBundle",
+    "CameraFrame",
+    "CameraId",
+    "DomainError",
+    "DomainValidationError",
+    "DroneState",
+    "EpisodeMetadata",
+    "EpisodeNotFoundError",
+    "EpisodeReaderPort",
+    "EpisodeRecorderPort",
+    "EpisodeSummary",
+    "EulerAngles",
+    "EventType",
+    "FlightMode",
+    "ImuSample",
+    "PhysicsEnginePort",
+    "Pose3D",
+    "RangefinderSample",
+    "SafetyStatus",
+    "SafetyViolationError",
+    "TelemetrySnapshot",
+    "TeleopCommand",
+    "Twist3D",
+    "Vector3",
+]
