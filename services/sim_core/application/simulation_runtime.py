@@ -78,7 +78,8 @@ class SimulationRuntime:
         self._control_lock = threading.Lock()
         self._mailbox_lock = threading.Lock()
         self._stop_event = threading.Event()
-        self._thread: threading.Thread | None = None
+        self._physics_thread: threading.Thread | None = None
+        self._camera_thread: threading.Thread | None = None
 
         self._seed: int = config.mission.default_seed
         self._run_id: str = _generate_run_id(config.mission.name, self._seed)
@@ -103,15 +104,16 @@ class SimulationRuntime:
         if config.mission.auto_record:
             self._start_recording_internal(sim_time_s=0.0)
 
-        # Capture an initial snapshot and camera bundle synchronously on setup
-        self._publish_initial_state()
+        # Populate initial telemetry synchronously; camera thread initializes GL renderers cleanly
+        self._publish_initial_state(include_cameras=False)
 
-    def _publish_initial_state(self) -> None:
-        """Populate initial telemetry and camera mailboxes before the loop starts."""
+    def _publish_initial_state(self, include_cameras: bool = True) -> None:
+        """Populate initial telemetry (and optionally camera) mailboxes before loops start."""
         state = self._physics.read_drone_state()
         imu = self._physics.read_imu()
         rf = self._physics.read_rangefinder()
-        self._capture_cameras_internal(state.sim_time_s)
+        if include_cameras:
+            self._capture_cameras_internal(state.sim_time_s)
         safe_cmd, safety, mode = self._safety.evaluate(
             requested=TeleopCommand.zero(),
             state=state,
@@ -141,23 +143,32 @@ class SimulationRuntime:
             self._latest_telemetry = snapshot
 
     def start(self) -> None:
-        """Start the dedicated background simulation loop thread."""
-        if self._thread is not None and self._thread.is_alive():
+        """Start decoupled physics (200 Hz) and camera rendering background threads."""
+        if self._physics_thread is not None and self._physics_thread.is_alive():
             return
         self._stop_event.clear()
-        self._thread = threading.Thread(
-            target=self._run_loop,
-            name="citrusguard-sim-loop",
+        self._physics_thread = threading.Thread(
+            target=self._run_physics_loop,
+            name="citrusguard-physics-loop",
             daemon=True,
         )
-        self._thread.start()
+        self._camera_thread = threading.Thread(
+            target=self._run_camera_loop,
+            name="citrusguard-camera-loop",
+            daemon=True,
+        )
+        self._physics_thread.start()
+        self._camera_thread.start()
 
     def stop(self) -> None:
-        """Gracefully stop the background loop, finalize active recording, and close physics."""
+        """Gracefully stop physics and camera loops, finalize active recording, and close."""
         self._stop_event.set()
-        if self._thread is not None:
-            self._thread.join(timeout=3.0)
-            self._thread = None
+        if self._physics_thread is not None:
+            self._physics_thread.join(timeout=3.0)
+            self._physics_thread = None
+        if self._camera_thread is not None:
+            self._camera_thread.join(timeout=3.0)
+            self._camera_thread = None
         if self._recorder.is_recording:
             self._last_saved_summary = self._recorder.finalize_episode()
         self._physics.close()
@@ -279,9 +290,9 @@ class SimulationRuntime:
     def get_latest_cameras(self) -> CameraBundle:
         """Return the most recent immutable `CameraBundle` from the mailbox."""
         with self._mailbox_lock:
-            if self._latest_cameras is None:
-                raise RuntimeError("Camera mailbox is not initialized.")
-            return self._latest_cameras
+            if self._latest_cameras is not None:
+                return self._latest_cameras
+        return self.capture_cameras_sync()
 
     def get_last_saved_summary(self) -> EpisodeSummary | None:
         """Return the summary of the most recently finalized recorded episode, if any."""
@@ -309,17 +320,15 @@ class SimulationRuntime:
             step_dt = max(0.0, next_sim_time_s - prev_sim_time_s)
             self._flight_time_s += step_dt
 
-    def _run_loop(self) -> None:
-        """Real-time paced physics loop with catch-up substeps and decoupled camera capture."""
+    def _run_physics_loop(self) -> None:
+        """Pure 200 Hz fixed-timestep physics loop isolated from camera rendering."""
         timing = self._config.simulation.timing
         dt = timing.physics_dt_s
         max_substeps = timing.max_catchup_substeps
         telemetry_period = 1.0 / timing.telemetry_rate_hz
-        camera_period = 1.0 / timing.camera_rate_hz
 
         next_step_wall = time.monotonic()
         last_telemetry_wall = 0.0
-        last_camera_wall = 0.0
 
         while not self._stop_event.is_set():
             now_mono = time.monotonic()
@@ -331,7 +340,6 @@ class SimulationRuntime:
                 estop = self._estop_active
                 run_id = self._run_id
 
-            # Step physics up to max_substeps to stay 1.0x real-time across camera renders
             behind_s = now_mono - next_step_wall
             substeps = max(1, min(max_substeps, int(behind_s / dt) + 1))
 
@@ -364,10 +372,6 @@ class SimulationRuntime:
             if now_mono - next_step_wall > dt * max_substeps:
                 next_step_wall = now_mono
 
-            if now_mono - last_camera_wall >= camera_period:
-                self._capture_cameras_internal(next_state.sim_time_s)
-                last_camera_wall = now_mono
-
             if (
                 now_mono - last_telemetry_wall >= telemetry_period
                 and safety_out is not None
@@ -376,6 +380,8 @@ class SimulationRuntime:
                 imu = self._physics.read_imu()
                 rf = self._physics.read_rangefinder()
                 self._telemetry_seq += 1
+                with self._mailbox_lock:
+                    aruco_snapshot = self._latest_aruco
                 snapshot = TelemetrySnapshot(
                     run_id=run_id,
                     seq=self._telemetry_seq,
@@ -391,7 +397,7 @@ class SimulationRuntime:
                     rangefinder=rf,
                     teleop_applied=safe_cmd,
                     safety=safety_out,
-                    aruco_detections=self._latest_aruco,
+                    aruco_detections=aruco_snapshot,
                 )
                 self._record_edge_events(snapshot)
                 self._recorder.record_sample(snapshot)
@@ -402,6 +408,18 @@ class SimulationRuntime:
             sleep_s = next_step_wall - time.monotonic()
             if sleep_s > 0.0:
                 time.sleep(sleep_s)
+
+    def _run_camera_loop(self) -> None:
+        """Dedicated offscreen camera + OpenCV ArUco thread isolated from physics stepping."""
+        camera_period = 1.0 / self._config.simulation.timing.camera_rate_hz
+        while not self._stop_event.is_set():
+            tick_start = time.monotonic()
+            sim_time_s = self._physics.read_drone_state().sim_time_s
+            self._capture_cameras_internal(sim_time_s)
+            elapsed = time.monotonic() - tick_start
+            sleep_s = camera_period - elapsed
+            if sleep_s > 0.0:
+                self._stop_event.wait(timeout=sleep_s)
 
     def _process_pending_controls(self) -> None:
         """Apply any queued reset or recording-toggle commands on the simulation thread."""
@@ -444,7 +462,7 @@ class SimulationRuntime:
                         payload={"seed": seed},
                     )
                 )
-            self._publish_initial_state()
+            self._publish_initial_state(include_cameras=False)
 
         if pending_rec is not None:
             sim_time_s = self._physics.read_drone_state().sim_time_s
@@ -494,11 +512,12 @@ class SimulationRuntime:
         down_rgb, dw, dh = self._physics.render_camera_rgb(CameraId.DOWNWARD)
         detections, down_jpeg = self._detector.detect_and_annotate_jpeg(down_rgb, dw, dh)
 
-        self._latest_aruco = detections
         self._camera_seq += 1
+        with self._control_lock:
+            run_id = self._run_id
 
         bundle = CameraBundle(
-            run_id=self._run_id,
+            run_id=run_id,
             seq=self._camera_seq,
             sim_time_s=sim_time_s,
             front=CameraFrame(
@@ -518,6 +537,7 @@ class SimulationRuntime:
             aruco_detections=detections,
         )
         with self._mailbox_lock:
+            self._latest_aruco = detections
             self._latest_cameras = bundle
         return bundle
 

@@ -228,6 +228,7 @@ def build_phase0_mjcf_xml(config: AppConfig, pad_texture_path: Path) -> str:
         '  <compiler angle="radian" coordinate="local"/>\n'
         f'  <option timestep="{dt:.6f}" gravity="0 0 {-gravity:.4f}" integrator="RK4"/>\n\n'
         "  <visual>\n"
+        '    <quality shadowsize="0" offsamples="0"/>\n'
         f'    <global offwidth="{offwidth}" offheight="{offheight}"/>\n'
         '    <headlight diffuse="0.72 0.74 0.72" ambient="0.38 0.40 0.42" '
         'specular="0.12 0.12 0.12"/>\n'

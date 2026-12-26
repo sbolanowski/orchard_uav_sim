@@ -1,8 +1,9 @@
-"""MuJoCo physics simulation and headless camera rendering adapter."""
+"""MuJoCo physics simulation and thread-safe decoupled headless camera rendering adapter."""
 
 from __future__ import annotations
 
 import math
+import threading
 from pathlib import Path
 from typing import Final
 
@@ -25,10 +26,15 @@ _WRENCH_DOF_COUNT: Final[int] = 6
 
 
 class MuJoCoPhysicsEngine:
-    """MuJoCo implementation of `PhysicsEnginePort` with stabilized velocity teleop control."""
+    """MuJoCo implementation of `PhysicsEnginePort` supporting concurrent physics and rendering.
+
+    Physics stepping operates on `self._data` guarded briefly only when copying `qpos`/`qvel`
+    into a dedicated `self._render_data` instance. Offscreen renderers are initialized lazily
+    on the calling render thread to preserve strict OpenGL/OSMesa thread affinity.
+    """
 
     def __init__(self, config: AppConfig, artifacts_dir: Path) -> None:
-        """Compile the procedural MuJoCo world and initialize offscreen renderers.
+        """Compile the procedural MuJoCo world and initialize simulation data buffers.
 
         Args:
             config: Validated application configuration bundle.
@@ -37,6 +43,8 @@ class MuJoCoPhysicsEngine:
         self._config = config
         self._artifacts_dir = artifacts_dir
         self._rng = np.random.default_rng(config.mission.default_seed)
+        self._state_lock = threading.Lock()
+        self._render_lock = threading.Lock()
 
         texture_path = artifacts_dir / GENERATED_SUBDIR / PAD_TEXTURE_FILENAME
         generate_aruco_pad_texture(
@@ -48,6 +56,7 @@ class MuJoCoPhysicsEngine:
         xml_content = build_phase0_mjcf_xml(config=config, pad_texture_path=texture_path)
         self._model = mujoco.MjModel.from_xml_string(xml_content)
         self._data = mujoco.MjData(self._model)
+        self._render_data = mujoco.MjData(self._model)
 
         self._drone_body_id = int(
             mujoco.mj_name2id(self._model, mujoco.mjtObj.mjOBJ_BODY, _DRONE_BODY_NAME)
@@ -66,16 +75,8 @@ class MuJoCoPhysicsEngine:
             )
         )
 
-        self._front_renderer = mujoco.Renderer(
-            self._model,
-            height=config.sensors.front_camera.height_px,
-            width=config.sensors.front_camera.width_px,
-        )
-        self._downward_renderer = mujoco.Renderer(
-            self._model,
-            height=config.sensors.downward_camera.height_px,
-            width=config.sensors.downward_camera.width_px,
-        )
+        self._front_renderer: mujoco.Renderer | None = None
+        self._downward_renderer: mujoco.Renderer | None = None
 
         self.reset(config.mission.default_seed)
 
@@ -88,11 +89,12 @@ class MuJoCoPhysicsEngine:
         Returns:
             Initial `DroneState` after forward kinematics update.
         """
-        self._rng = np.random.default_rng(seed)
-        mujoco.mj_resetData(self._model, self._data)
-        self._data.xfrc_applied[:] = 0.0
-        mujoco.mj_forward(self._model, self._data)
-        return self.read_drone_state()
+        with self._state_lock:
+            self._rng = np.random.default_rng(seed)
+            mujoco.mj_resetData(self._model, self._data)
+            self._data.xfrc_applied[:] = 0.0
+            mujoco.mj_forward(self._model, self._data)
+            return self._read_drone_state_unlocked()
 
     def step(self, command: TeleopCommand, estop_active: bool) -> DroneState:
         """Advance MuJoCo physics by one fixed timestep applying stabilized control wrenches.
@@ -104,28 +106,22 @@ class MuJoCoPhysicsEngine:
         Returns:
             Updated `DroneState`.
         """
-        if estop_active:
-            self._data.xfrc_applied[self._drone_body_id] = np.zeros(
-                _WRENCH_DOF_COUNT, dtype=np.float64
-            )
-        else:
-            wrench = self._compute_stabilized_wrench(command)
-            self._data.xfrc_applied[self._drone_body_id] = wrench
+        with self._state_lock:
+            if estop_active:
+                self._data.xfrc_applied[self._drone_body_id] = np.zeros(
+                    _WRENCH_DOF_COUNT, dtype=np.float64
+                )
+            else:
+                wrench = self._compute_stabilized_wrench_unlocked(command)
+                self._data.xfrc_applied[self._drone_body_id] = wrench
 
-        mujoco.mj_step(self._model, self._data)
-        return self.read_drone_state()
+            mujoco.mj_step(self._model, self._data)
+            return self._read_drone_state_unlocked()
 
-    def _compute_stabilized_wrench(self, command: TeleopCommand) -> np.ndarray:
-        """Compute world-frame force and torque stabilizing the quadrotor to a velocity setpoint.
-
-        Args:
-            command: Clamped body-frame teleoperation command.
-
-        Returns:
-            6-element `[fx, fy, fz, tx, ty, tz]` external wrench in world frame for `xfrc_applied`.
-        """
+    def _compute_stabilized_wrench_unlocked(self, command: TeleopCommand) -> np.ndarray:
+        """Compute world-frame force and torque stabilizing the quadrotor to a velocity setpoint."""
         drone_cfg = self._config.simulation.drone
-        state = self.read_drone_state()
+        state = self._read_drone_state_unlocked()
         yaw = state.pose.orientation.yaw
         roll = state.pose.orientation.roll
         pitch = state.pose.orientation.pitch
@@ -134,7 +130,6 @@ class MuJoCoPhysicsEngine:
         vel_w = state.twist.linear
         ang_b = state.twist.angular
 
-        # Desired world-frame acceleration with horizontal tilt limit
         max_horiz_accel = drone_cfg.gravity_mps2 * math.tan(drone_cfg.max_tilt_rad)
         ax_des = drone_cfg.velocity_kp_xy * (desired_vel_w.x - vel_w.x) - (
             drone_cfg.linear_damping * vel_w.x
@@ -157,7 +152,6 @@ class MuJoCoPhysicsEngine:
         fy_w = drone_cfg.mass_kg * ay_des
         fz_w = max(0.0, drone_cfg.mass_kg * az_des)
 
-        # Express desired horizontal acceleration in yaw-aligned body frame for visual pitch/roll
         cos_yaw = math.cos(yaw)
         sin_yaw = math.sin(yaw)
         ax_b = ax_des * cos_yaw + ay_des * sin_yaw
@@ -172,7 +166,6 @@ class MuJoCoPhysicsEngine:
             min(drone_cfg.max_tilt_rad, -ay_b / drone_cfg.gravity_mps2),
         )
 
-        # Body-frame stabilizing torques rotated to world frame for xfrc_applied
         tau_roll_b = (
             drone_cfg.attitude_kp_rp * (desired_roll - roll)
             - drone_cfg.attitude_kd_rp * ang_b.x
@@ -194,7 +187,7 @@ class MuJoCoPhysicsEngine:
             dtype=np.float64,
         )
 
-    def read_drone_state(self) -> DroneState:
+    def _read_drone_state_unlocked(self) -> DroneState:
         """Read current 6-DoF pose and twist directly from MuJoCo `qpos`/`qvel`."""
         qpos = self._data.qpos
         qvel = self._data.qvel
@@ -213,18 +206,24 @@ class MuJoCoPhysicsEngine:
         )
         return DroneState(sim_time_s=float(self._data.time), pose=pose, twist=twist)
 
+    def read_drone_state(self) -> DroneState:
+        """Thread-safely read current kinematic `DroneState`."""
+        with self._state_lock:
+            return self._read_drone_state_unlocked()
+
     def read_imu(self) -> ImuSample:
         """Read simulated accelerometer and gyroscope data from MuJoCo sensors."""
-        accel_addr = int(self._model.sensor_adr[self._accel_sensor_id])
-        gyro_addr = int(self._model.sensor_adr[self._gyro_sensor_id])
+        with self._state_lock:
+            accel_addr = int(self._model.sensor_adr[self._accel_sensor_id])
+            gyro_addr = int(self._model.sensor_adr[self._gyro_sensor_id])
 
-        accel = self._data.sensordata[accel_addr : accel_addr + 3].copy()
-        gyro = self._data.sensordata[gyro_addr : gyro_addr + 3].copy()
+            accel = self._data.sensordata[accel_addr : accel_addr + 3].copy()
+            gyro = self._data.sensordata[gyro_addr : gyro_addr + 3].copy()
 
-        imu_cfg = self._config.sensors.imu
-        if imu_cfg.noise_enabled or self._config.mission.enable_sensor_noise:
-            accel += self._rng.normal(0.0, imu_cfg.accel_noise_std_mps2, size=3)
-            gyro += self._rng.normal(0.0, imu_cfg.gyro_noise_std_radps, size=3)
+            imu_cfg = self._config.sensors.imu
+            if imu_cfg.noise_enabled or self._config.mission.enable_sensor_noise:
+                accel += self._rng.normal(0.0, imu_cfg.accel_noise_std_mps2, size=3)
+                gyro += self._rng.normal(0.0, imu_cfg.gyro_noise_std_radps, size=3)
 
         return ImuSample(
             linear_acceleration=Vector3(x=float(accel[0]), y=float(accel[1]), z=float(accel[2])),
@@ -234,21 +233,40 @@ class MuJoCoPhysicsEngine:
     def read_rangefinder(self) -> RangefinderSample:
         """Read downward 1D rangefinder distance clamped to configured sensor bounds."""
         rf_cfg = self._config.sensors.rangefinder
-        rf_addr = int(self._model.sensor_adr[self._rf_sensor_id])
-        raw_dist = float(self._data.sensordata[rf_addr])
+        with self._state_lock:
+            rf_addr = int(self._model.sensor_adr[self._rf_sensor_id])
+            raw_dist = float(self._data.sensordata[rf_addr])
+            noise = (
+                float(self._rng.normal(0.0, rf_cfg.noise_std_m))
+                if self._config.mission.enable_sensor_noise
+                else 0.0
+            )
 
         if raw_dist < _MUJOCO_RANGEFINDER_NO_HIT:
             return RangefinderSample(distance_m=rf_cfg.max_range_m, valid=False)
 
-        if self._config.mission.enable_sensor_noise:
-            raw_dist += float(self._rng.normal(0.0, rf_cfg.noise_std_m))
-
+        raw_dist += noise
         valid = rf_cfg.min_range_m <= raw_dist <= rf_cfg.max_range_m
         clamped = max(0.0, min(rf_cfg.max_range_m, raw_dist))
         return RangefinderSample(distance_m=clamped, valid=valid)
 
+    def _ensure_renderers_unlocked(self) -> None:
+        """Lazily construct offscreen renderers on the dedicated camera thread."""
+        if self._front_renderer is None:
+            self._front_renderer = mujoco.Renderer(
+                self._model,
+                height=self._config.sensors.front_camera.height_px,
+                width=self._config.sensors.front_camera.width_px,
+            )
+        if self._downward_renderer is None:
+            self._downward_renderer = mujoco.Renderer(
+                self._model,
+                height=self._config.sensors.downward_camera.height_px,
+                width=self._config.sensors.downward_camera.width_px,
+            )
+
     def render_camera_rgb(self, camera_id: CameraId) -> tuple[bytes, int, int]:
-        """Render an RGB24 frame from either the front or downward MuJoCo camera.
+        """Render an RGB24 frame using a synchronized `MjData` copy without blocking physics.
 
         Args:
             camera_id: Logical camera to render.
@@ -256,18 +274,33 @@ class MuJoCoPhysicsEngine:
         Returns:
             Tuple of `(rgb_bytes, width_px, height_px)`.
         """
-        if camera_id is CameraId.FRONT:
-            spec = self._config.sensors.front_camera
-            renderer = self._front_renderer
-        else:
-            spec = self._config.sensors.downward_camera
-            renderer = self._downward_renderer
+        with self._render_lock:
+            self._ensure_renderers_unlocked()
+            with self._state_lock:
+                self._render_data.qpos[:] = self._data.qpos
+                self._render_data.qvel[:] = self._data.qvel
+                self._render_data.time = self._data.time
 
-        renderer.update_scene(self._data, camera=spec.name)
-        pixels = renderer.render()
-        return (pixels.tobytes(), spec.width_px, spec.height_px)
+            mujoco.mj_forward(self._model, self._render_data)
+
+            if camera_id is CameraId.FRONT:
+                spec = self._config.sensors.front_camera
+                renderer = self._front_renderer
+            else:
+                spec = self._config.sensors.downward_camera
+                renderer = self._downward_renderer
+
+            assert renderer is not None
+            renderer.update_scene(self._render_data, camera=spec.name)
+            pixels = renderer.render()
+            return (pixels.tobytes(), spec.width_px, spec.height_px)
 
     def close(self) -> None:
-        """Release MuJoCo offscreen renderer contexts."""
-        self._front_renderer.close()
-        self._downward_renderer.close()
+        """Release MuJoCo offscreen renderer contexts safely."""
+        with self._render_lock:
+            if self._front_renderer is not None:
+                self._front_renderer.close()
+                self._front_renderer = None
+            if self._downward_renderer is not None:
+                self._downward_renderer.close()
+                self._downward_renderer = None
