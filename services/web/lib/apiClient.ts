@@ -46,6 +46,13 @@ export function triggerEmergencyStop(): Promise<{ estop_active: boolean }> {
   });
 }
 
+export function setMotorsArmed(armed: boolean): Promise<{ motors_armed: boolean }> {
+  return fetchJson<{ motors_armed: boolean }>("/api/v1/simulation/arm", {
+    method: "POST",
+    body: JSON.stringify({ armed }),
+  });
+}
+
 export function resetEpisode(
   seed: number,
   recordEpisode: boolean

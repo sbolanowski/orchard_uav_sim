@@ -15,6 +15,7 @@ import {
   fetchPublicConfig,
   fetchReplayDetail,
   fetchReplayList,
+  setMotorsArmed,
 } from "@/lib/apiClient";
 import {
   DEFAULT_WS_BASE_URL,
@@ -57,9 +58,10 @@ export default function CockpitPage() {
 
   const isReplayOnly = health?.sim_mode === "replay";
   const isReplayScreen = screen === "replay";
-  const teleopEnabled = !isReplayOnly && !isReplayScreen;
+  const motorsArmed = liveTelemetry?.safety.motors_armed ?? false;
+  const teleopEnabled = !isReplayOnly && !isReplayScreen && motorsArmed;
 
-  // Global low-latency WebSocket teleoperation active across Flight HUD, 3D Arena, and Sensors
+  // Global low-latency WebSocket teleoperation active only when live AND motors are armed
   const teleop = useTeleopControl(config, teleopEnabled);
 
   const loadEpisodes = useCallback(async () => {
@@ -253,9 +255,11 @@ export default function CockpitPage() {
     return replayFrames.slice(0, replayIndex + 1);
   }, [isReplayScreen, liveHistory, replayFrames, replayIndex]);
 
-  const budgetTotal = config?.timing.autonomy_budget_s ?? 60.0;
-  const budgetRem = activeTelemetry?.budget_remaining_s ?? budgetTotal;
-  const budgetPct = Math.max(0, Math.min(100, (budgetRem / budgetTotal) * 100));
+  const battery = activeTelemetry?.battery;
+  const batPct = battery?.soc_pct ?? 100.0;
+  const batVolt = battery?.voltage_v ?? (config?.battery?.full_voltage_v ?? 12.6);
+  const batCurr = battery?.current_a ?? 0.0;
+  const batRem = battery?.remaining_s ?? (config?.timing.autonomy_budget_s ?? 60.0);
   const expectedMarkers = config?.landing_pad.aruco_marker_ids ?? [0, 1, 2, 3];
 
   const navTabs: ReadonlyArray<{ id: CockpitScreen; label: string; keyHint: string; disabled?: boolean }> = [
@@ -310,20 +314,56 @@ export default function CockpitPage() {
           </nav>
         </div>
 
-        {/* Center 60s Flight Budget Bar */}
-        <div className="hidden min-w-[190px] flex-col gap-0.5 xl:flex">
-          <div className="flex items-center justify-between font-mono text-[10px]">
-            <span className="text-slate-400">FLIGHT TIMER</span>
-            <span className={budgetRem < 10 ? "font-bold text-red-400" : "text-amber-300"}>
-              {budgetRem.toFixed(1)}s / {budgetTotal.toFixed(0)}s
-            </span>
+        {/* Center Simulated Battery Sensor Bar + Quick Arm Toggle */}
+        <div className="hidden items-center gap-2.5 xl:flex">
+          <div className="flex min-w-[235px] flex-col gap-0.5">
+            <div className="flex items-center justify-between font-mono text-[10px]">
+              <span className="text-slate-400">
+                BAT {batPct.toFixed(0)}% • {batVolt.toFixed(1)}V • {batCurr.toFixed(1)}A
+              </span>
+              <span
+                className={
+                  battery?.critical
+                    ? "font-bold text-red-400"
+                    : battery?.low_warning
+                      ? "font-bold text-amber-300"
+                      : "text-emerald-300"
+                }
+              >
+                {batRem.toFixed(1)}s
+              </span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+              <div
+                className={`h-full transition-all ${
+                  battery?.critical
+                    ? "bg-red-500"
+                    : battery?.low_warning
+                      ? "bg-amber-400"
+                      : "bg-emerald-400"
+                }`}
+                style={{ width: `${Math.max(0, Math.min(100, batPct))}%` }}
+              />
+            </div>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-            <div
-              className={`h-full transition-all ${budgetRem < 10 ? "bg-red-500" : "bg-amber-400"}`}
-              style={{ width: `${budgetPct}%` }}
-            />
-          </div>
+
+          {!isReplayOnly && !isReplayScreen && (
+            <button
+              type="button"
+              onClick={() => void setMotorsArmed(!motorsArmed).catch(() => undefined)}
+              disabled={
+                !motorsArmed &&
+                ((liveTelemetry?.safety.estop_active ?? false) || batRem <= 0)
+              }
+              className={`rounded-md px-2.5 py-1 font-mono text-[10px] font-extrabold uppercase tracking-wide transition disabled:opacity-35 ${
+                motorsArmed
+                  ? "bg-amber-500/20 text-amber-300 ring-1 ring-amber-400 hover:bg-amber-500/30"
+                  : "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+              }`}
+            >
+              {motorsArmed ? "DISARM" : "ARM MOTORS"}
+            </button>
+          )}
         </div>
 
         {/* Right Telemetry Status & Quick Links */}
@@ -398,7 +438,7 @@ export default function CockpitPage() {
                 config={config}
                 telemetry={activeTelemetry}
                 teleop={teleop}
-                disabled={!teleopEnabled}
+                disabled={isReplayOnly || isReplayScreen}
                 onEpisodeSaved={() => void loadEpisodes()}
               />
             </div>
@@ -419,7 +459,7 @@ export default function CockpitPage() {
                 config={config}
                 telemetry={activeTelemetry}
                 teleop={teleop}
-                disabled={!teleopEnabled}
+                disabled={isReplayOnly || isReplayScreen}
                 onEpisodeSaved={() => void loadEpisodes()}
               />
             </div>

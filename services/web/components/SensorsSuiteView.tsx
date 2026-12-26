@@ -115,6 +115,58 @@ export function SensorsSuiteView({
             </div>
           </div>
 
+          {/* Simulated 3S LiPo Battery Sensor Card */}
+          <div className="rounded-lg border border-slate-800 bg-slate-950/75 p-2 text-[10px]">
+            <div className="mb-1 flex items-center justify-between">
+              <span className="font-bold text-emerald-300">BATTERY SENSOR (3S LiPo)</span>
+              <span
+                className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                  !telemetry?.safety.motors_armed
+                    ? "bg-slate-800 text-slate-300"
+                    : telemetry.battery.critical
+                      ? "bg-red-500/30 text-red-300"
+                      : telemetry.battery.low_warning
+                        ? "bg-amber-500/25 text-amber-300"
+                        : "bg-emerald-500/20 text-emerald-300"
+                }`}
+              >
+                {!telemetry?.safety.motors_armed
+                  ? "STANDBY (0A)"
+                  : telemetry.battery.critical
+                    ? "CRITICAL"
+                    : telemetry.battery.low_warning
+                      ? "LOW"
+                      : "DISCHARGING"}
+              </span>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5 text-center">
+              <div className="rounded bg-slate-900 py-1">
+                <div className="text-[9px] text-slate-500">SOC</div>
+                <div className="font-bold text-white">
+                  {(telemetry?.battery.soc_pct ?? 100).toFixed(1)}%
+                </div>
+              </div>
+              <div className="rounded bg-slate-900 py-1">
+                <div className="text-[9px] text-slate-500">VOLT</div>
+                <div className="font-bold text-sky-300">
+                  {(telemetry?.battery.voltage_v ?? 12.6).toFixed(2)}V
+                </div>
+              </div>
+              <div className="rounded bg-slate-900 py-1">
+                <div className="text-[9px] text-slate-500">CURR</div>
+                <div className="font-bold text-amber-300">
+                  {(telemetry?.battery.current_a ?? 0).toFixed(1)}A
+                </div>
+              </div>
+              <div className="rounded bg-slate-900 py-1">
+                <div className="text-[9px] text-slate-500">REM</div>
+                <div className="font-bold text-emerald-300">
+                  {(telemetry?.battery.remaining_s ?? 60).toFixed(1)}s
+                </div>
+              </div>
+            </div>
+          </div>
+
           {/* Live Raw Kinematics & IMU */}
           <div className="grid grid-cols-2 gap-2 text-[10px]">
             <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-2">

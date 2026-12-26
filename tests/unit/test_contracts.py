@@ -6,6 +6,7 @@ from pathlib import Path
 
 from api.schemas import (
     AuditEventSchema,
+    BatterySchema,
     CameraBundleSchema,
     EpisodeSummarySchema,
     HealthResponse,
@@ -23,6 +24,7 @@ def test_typescript_contracts_contain_all_pydantic_fields() -> None:
         HealthResponse,
         TeleopRequest,
         TelemetryFrameSchema,
+        BatterySchema,
         CameraBundleSchema,
         EpisodeSummarySchema,
         AuditEventSchema,

@@ -53,8 +53,14 @@ export function FighterJetHud({
 
   const detectedIds = new Set((cameras?.aruco_markers ?? []).map((m) => m.marker_id));
   const estopActive = telemetry?.safety.estop_active ?? false;
+  const motorsArmed = telemetry?.safety.motors_armed ?? false;
   const geofenceClamped = telemetry?.safety.geofence_clamped ?? false;
   const budgetExhausted = telemetry?.safety.budget_exhausted ?? false;
+  const battery = telemetry?.battery;
+  const batPct = battery?.soc_pct ?? 100;
+  const batV = battery?.voltage_v ?? 12.6;
+  const batA = battery?.current_a ?? 0.0;
+  const batRem = battery?.remaining_s ?? 60.0;
 
   const hudColor = estopActive ? "#f87171" : "#34d399";
   const hudDim = estopActive ? "rgba(248,113,113,0.45)" : "rgba(52,211,153,0.42)";
@@ -393,19 +399,35 @@ export function FighterJetHud({
             {telemetry.pose.z.toFixed(2)}) m
           </div>
         )}
+        <div
+          className={`rounded px-2 py-0.5 text-[10px] font-bold ring-1 ${
+            battery?.critical
+              ? "bg-red-950/85 text-red-300 ring-red-500/70"
+              : battery?.low_warning
+                ? "bg-amber-950/85 text-amber-300 ring-amber-500/60"
+                : "bg-slate-950/75 text-emerald-300 ring-emerald-500/40"
+          }`}
+        >
+          BAT {batPct.toFixed(0)}% • {batV.toFixed(1)}V • {batA.toFixed(1)}A • {batRem.toFixed(1)}s
+        </div>
       </div>
 
-      {/* Center Alert Banners (E-Stop / Geofence / Budget) */}
-      {(estopActive || geofenceClamped || budgetExhausted) && (
+      {/* Center Alert Banners (Disarmed / E-Stop / Geofence / Battery) */}
+      {(estopActive || !motorsArmed || geofenceClamped || budgetExhausted) && (
         <div className="pointer-events-none absolute left-1/2 top-20 -translate-x-1/2 space-y-1 text-center font-mono">
           {estopActive && (
             <div className="rounded bg-red-600/90 px-3 py-1 text-xs font-bold tracking-wider text-white shadow">
-              EMERGENCY STOP ENGAGED — CLICK RESET TO RE-ARM
+              EMERGENCY STOP ENGAGED — CLICK RST TO RE-ARM
             </div>
           )}
-          {budgetExhausted && !estopActive && (
-            <div className="rounded bg-amber-500/90 px-3 py-1 text-xs font-bold tracking-wider text-slate-950 shadow">
-              60s FLIGHT BUDGET EXHAUSTED — CLICK RESET TO RECHARGE
+          {!estopActive && budgetExhausted && (
+            <div className="rounded bg-red-600/90 px-3 py-1 text-xs font-bold tracking-wider text-white shadow">
+              BATTERY DEPLETED (0%) — CLICK RST TO RECHARGE
+            </div>
+          )}
+          {!estopActive && !budgetExhausted && !motorsArmed && (
+            <div className="rounded bg-slate-950/85 px-3 py-1 text-xs font-bold tracking-wider text-amber-300 ring-1 ring-amber-400/60 shadow">
+              MOTORS DISARMED — PRESS &quot;ARM MOTORS&quot; TO START FLIGHT
             </div>
           )}
           {geofenceClamped && (

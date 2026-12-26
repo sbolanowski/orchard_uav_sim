@@ -413,7 +413,7 @@ export function DroneViewport3D({
         droneGroup.position.copy(pos);
         droneGroup.rotation.set(latest.pose.roll, latest.pose.yaw, -latest.pose.pitch);
 
-        if (!latest.safety.estop_active) {
+        if (latest.safety.motors_armed && !latest.safety.estop_active) {
           rotorMeshes.forEach((m) => {
             m.rotation.y += VIEWPORT_DEFAULTS.rotorSpinRadPerFrame;
           });

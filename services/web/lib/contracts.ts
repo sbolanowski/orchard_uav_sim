@@ -55,6 +55,14 @@ export interface PublicConfig {
     front: { width_px: number; height_px: number; fovy_deg: number };
     downward: { width_px: number; height_px: number; fovy_deg: number };
   };
+  battery?: {
+    cell_count: number;
+    full_voltage_v: number;
+    nominal_voltage_v: number;
+    empty_voltage_v: number;
+    low_battery_pct: number;
+    critical_battery_pct: number;
+  };
   orchard?: {
     lemon_radius_m: number;
     phase0_trees: TreePlacementConfig[];
@@ -116,6 +124,16 @@ export interface SafetyFlags {
   geofence_clamped: boolean;
   deadman_expired: boolean;
   budget_exhausted: boolean;
+  motors_armed: boolean;
+}
+
+export interface BatteryData {
+  soc_pct: number;
+  voltage_v: number;
+  current_a: number;
+  remaining_s: number;
+  low_warning: boolean;
+  critical: boolean;
 }
 
 export interface ArUcoMarkerSummary {
@@ -138,6 +156,7 @@ export interface TelemetryFrame {
   rangefinder: RangefinderData;
   teleop_applied: TeleopCommandPayload;
   safety: SafetyFlags;
+  battery: BatteryData;
   aruco_markers: ArUcoMarkerSummary[];
 }
 
@@ -211,7 +230,11 @@ export interface ReplayRow {
   cmd_vz: number;
   cmd_yaw_rate: number;
   estop_active: boolean;
+  motors_armed?: boolean;
   geofence_clamped: boolean;
+  battery_soc_pct?: number;
+  battery_voltage_v?: number;
+  battery_current_a?: number;
   aruco_count: number;
   aruco_ids_json: string;
 }
@@ -284,6 +307,15 @@ export function replayRowToTelemetryFrame(
       geofence_clamped: row.geofence_clamped,
       deadman_expired: false,
       budget_exhausted: row.budget_remaining_s <= 0,
+      motors_armed: row.motors_armed ?? true,
+    },
+    battery: {
+      soc_pct: row.battery_soc_pct ?? Math.max(0, Math.min(100, (row.budget_remaining_s / 60) * 100)),
+      voltage_v: row.battery_voltage_v ?? 11.8,
+      current_a: row.battery_current_a ?? 0,
+      remaining_s: row.budget_remaining_s,
+      low_warning: (row.battery_soc_pct ?? 100) <= 25,
+      critical: (row.battery_soc_pct ?? 100) <= 12,
     },
     aruco_markers: markerIds.map((id) => ({
       marker_id: id,
