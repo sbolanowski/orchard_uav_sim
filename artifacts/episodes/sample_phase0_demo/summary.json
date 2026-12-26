@@ -1,0 +1,14 @@
+{
+  "run_id": "sample_phase0_demo",
+  "schema_version": "1.0.0",
+  "mission_name": "phase0_teleop",
+  "seed": 42,
+  "config_hash": "fb179681cb212bd07a562f0d86da4b7243b300ebd7886b222831642d0f0ffead",
+  "created_at_utc": "2026-12-26T17:28:19Z",
+  "duration_s": 6.05,
+  "sample_count": 122,
+  "event_count": 3,
+  "max_altitude_m": 1.6861,
+  "estop_triggered": false,
+  "aruco_frames_with_lock": 102
+}

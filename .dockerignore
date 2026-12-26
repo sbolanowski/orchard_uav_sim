@@ -1,0 +1,15 @@
+.git
+.gitignore
+.venv
+venv
+__pycache__
+*.pyc
+.mypy_cache
+.pytest_cache
+.ruff_cache
+.env
+services/web/node_modules
+services/web/.next
+services/web/out
+artifacts/generated
+docs
