@@ -83,6 +83,12 @@ def test_mujoco_estop_cuts_thrust_and_descends(tmp_path: Path) -> None:
 
         after_estop_z = engine.read_drone_state().pose.position.z
         assert after_estop_z < peak_z - 0.3
+
+        # Settle completely onto the pad: larger landing collider keeps belly cleanly above ground
+        for _ in range(int(1.2 / config.simulation.timing.physics_dt_s)):
+            engine.step(TeleopCommand.zero(), estop_active=True)
+        landed_z = engine.read_drone_state().pose.position.z
+        assert landed_z >= 0.095, f"Drone collider clipped ground/pad: landed_z={landed_z:.3f}m"
     finally:
         engine.close()
 

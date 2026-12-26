@@ -175,6 +175,12 @@ def build_phase0_mjcf_xml(config: AppConfig, pad_texture_path: Path) -> str:
     gravity = sim.drone.gravity_mps2
     drone_mass = sim.drone.mass_kg
     hx, hy, hz = sim.drone.body_half_size_m
+    cx, cy, cz = sim.drone.collider_half_size_m
+    col_z = sim.drone.collider_z_offset_m
+    skid_bottom_z = col_z - cz
+    skid_y = cy * 0.72
+    skid_len = cx * 0.85
+    skid_r = 0.012
     arm_len = sim.drone.arm_length_m
     arm_diag = arm_len * _ARM_DIAGONAL_FACTOR
     arm_half_len = arm_len * 0.5
@@ -235,10 +241,10 @@ def build_phase0_mjcf_xml(config: AppConfig, pad_texture_path: Path) -> str:
         'specular="0 0 0"/>\n'
         "  </visual>\n\n"
         "  <asset>\n"
-        '    <texture type="skybox" builtin="gradient" rgb1="0.34 0.60 0.88" '
-        'rgb2="0.80 0.89 0.96" width="64" height="64"/>\n'
+        '    <texture type="skybox" builtin="flat" rgb1="0 0 0" '
+        'rgb2="0 0 0" width="32" height="32"/>\n'
         '    <texture name="ground_tex" type="2d" builtin="checker" '
-        'rgb1="0.29 0.40 0.21" rgb2="0.25 0.35 0.18" width="128" height="128"/>\n'
+        'rgb1="0.20 0.30 0.40" rgb2="0.10 0.15 0.20" width="128" height="128"/>\n'
         f'    <material name="ground_mat" texture="ground_tex" '
         f'texrepeat="{checker_rep} {checker_rep}" reflectance="0" specular="0"/>\n'
         f'    <texture name="aruco_pad_tex" type="2d" file="{tex_posix}"/>\n'
@@ -272,8 +278,18 @@ def build_phase0_mjcf_xml(config: AppConfig, pad_texture_path: Path) -> str:
         f'    <body name="drone" pos="{spawn_x:.4f} {spawn_y:.4f} {spawn_z:.4f}">\n'
         '      <freejoint name="drone_freejoint"/>\n'
         f'      <inertial pos="0 0 0" mass="{drone_mass:.4f}" diaginertia="0.024 0.024 0.042"/>\n'
+        f'      <geom name="drone_collider" type="box" pos="0 0 {col_z:.4f}" '
+        f'size="{cx:.4f} {cy:.4f} {cz:.4f}" rgba="0 0 0 0" friction="1.1 0.05 0.01"/>\n'
         f'      <geom name="chassis" type="box" size="{hx:.4f} {hy:.4f} {hz:.4f}" '
-        'material="chassis_mat"/>\n'
+        'material="chassis_mat" contype="0" conaffinity="0"/>\n'
+        f'      <geom name="skid_left" type="capsule" '
+        f'fromto="{-skid_len:.4f} {skid_y:.4f} {skid_bottom_z + skid_r:.4f} '
+        f'{skid_len:.4f} {skid_y:.4f} {skid_bottom_z + skid_r:.4f}" '
+        f'size="{skid_r:.4f}" material="arm_mat" contype="0" conaffinity="0"/>\n'
+        f'      <geom name="skid_right" type="capsule" '
+        f'fromto="{-skid_len:.4f} {-skid_y:.4f} {skid_bottom_z + skid_r:.4f} '
+        f'{skid_len:.4f} {-skid_y:.4f} {skid_bottom_z + skid_r:.4f}" '
+        f'size="{skid_r:.4f}" material="arm_mat" contype="0" conaffinity="0"/>\n'
         f'      <geom name="nose_indicator" type="sphere" pos="{hx + 0.015:.4f} 0 0" '
         f'size="{_CAMERA_MARKER_RADIUS_M:.4f}" rgba="0.98 0.78 0.12 1" '
         'contype="0" conaffinity="0"/>\n'

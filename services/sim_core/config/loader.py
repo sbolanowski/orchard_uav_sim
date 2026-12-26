@@ -166,6 +166,13 @@ def _parse_simulation_config(raw: dict[str, Any]) -> SimulationConfig:
             linear_damping=float(_require_field(drone_raw, "linear_damping", "drone")),
             angular_damping=float(_require_field(drone_raw, "angular_damping", "drone")),
             thrust_tau_s=float(_require_field(drone_raw, "thrust_tau_s", "drone")),
+            collider_half_size_m=_as_vec3(
+                _require_field(drone_raw, "collider_half_size_m", "drone"),
+                "drone.collider_half_size_m",
+            ),
+            collider_z_offset_m=float(
+                _require_field(drone_raw, "collider_z_offset_m", "drone")
+            ),
         ),
         teleop=TeleopConfig(
             max_linear_vel_xy_mps=float(

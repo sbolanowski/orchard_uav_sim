@@ -239,8 +239,8 @@ export function DroneViewport3D({
     if (!container) return;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#0b1526");
-    scene.fog = new THREE.Fog("#0b1526", 18, 52);
+    scene.background = new THREE.Color("#000000");
+    scene.fog = new THREE.Fog("#000000", 22, 58);
 
     const camera = new THREE.PerspectiveCamera(
       VIEWPORT_DEFAULTS.fovDeg,
@@ -268,22 +268,31 @@ export function DroneViewport3D({
     sun.position.set(8, 16, 7);
     scene.add(sun);
 
-    // Orchard grass turf plane + subtle metric grid
+    // Classic MuJoCo checkered slate-blue ground plane
+    const checkerCanvas = document.createElement("canvas");
+    checkerCanvas.width = 64;
+    checkerCanvas.height = 64;
+    const cCtx = checkerCanvas.getContext("2d");
+    if (cCtx) {
+      cCtx.fillStyle = "#334d66";
+      cCtx.fillRect(0, 0, 64, 64);
+      cCtx.fillStyle = "#1a2633";
+      cCtx.fillRect(0, 0, 32, 32);
+      cCtx.fillRect(32, 32, 32, 32);
+    }
+    const groundTex = new THREE.CanvasTexture(checkerCanvas);
+    groundTex.wrapS = THREE.RepeatWrapping;
+    groundTex.wrapT = THREE.RepeatWrapping;
+    groundTex.repeat.set(VIEWPORT_DEFAULTS.groundDivisions / 2, VIEWPORT_DEFAULTS.groundDivisions / 2);
+    groundTex.magFilter = THREE.NearestFilter;
+
     const turf = new THREE.Mesh(
       new THREE.PlaneGeometry(VIEWPORT_DEFAULTS.groundSizeM, VIEWPORT_DEFAULTS.groundSizeM),
-      new THREE.MeshStandardMaterial({ color: "#1d2e1b", roughness: 0.95 })
+      new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.92 })
     );
     turf.rotation.x = -Math.PI / 2;
     turf.position.y = -0.004;
     scene.add(turf);
-
-    const grid = new THREE.GridHelper(
-      VIEWPORT_DEFAULTS.groundSizeM,
-      VIEWPORT_DEFAULTS.groundDivisions,
-      "#365314",
-      "#1f331c"
-    );
-    scene.add(grid);
 
     // 4-ArUco landing pad
     const padSize = config?.landing_pad.size_m ?? 1.2;
@@ -363,6 +372,18 @@ export function DroneViewport3D({
     const arm2 = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.02, 0.028), armMat);
     arm2.rotation.y = -Math.PI / 4;
     droneGroup.add(arm2);
+
+    // Landing gear skids matching MuJoCo collider bottom
+    [-0.13, 0.13].forEach((sz) => {
+      const skid = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.018, 0.018), armMat);
+      skid.position.set(0, -0.09, sz);
+      droneGroup.add(skid);
+      [-0.08, 0.08].forEach((sx) => {
+        const strut = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.07, 0.014), armMat);
+        strut.position.set(sx, -0.055, sz * 0.85);
+        droneGroup.add(strut);
+      });
+    });
 
     const rotorMeshes: THREE.Mesh[] = [];
     const rotorSpecs: ReadonlyArray<readonly [number, number, string]> = [
@@ -456,6 +477,7 @@ export function DroneViewport3D({
       resizeObserver.disconnect();
       controls.dispose();
       padTex.dispose();
+      groundTex.dispose();
       renderer.dispose();
     };
   }, [config]);

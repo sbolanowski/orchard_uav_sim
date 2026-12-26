@@ -94,6 +94,8 @@ class DroneConfig:
     linear_damping: float
     angular_damping: float
     thrust_tau_s: float = 0.14
+    collider_half_size_m: tuple[float, float, float] = (0.18, 0.18, 0.055)
+    collider_z_offset_m: float = -0.045
 
     def __post_init__(self) -> None:
         """Validate quadrotor physical invariants."""
@@ -113,6 +115,10 @@ class DroneConfig:
             raise ConfigurationError("drone.max_tilt_rad must be positive.")
         if self.thrust_tau_s <= 0.0:
             raise ConfigurationError("drone.thrust_tau_s must be positive.")
+        if len(self.collider_half_size_m) != VECTOR3_LENGTH or any(
+            v <= 0.0 for v in self.collider_half_size_m
+        ):
+            raise ConfigurationError("drone.collider_half_size_m must contain 3 positive values.")
 
 
 @dataclass(frozen=True)
