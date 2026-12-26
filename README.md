@@ -1,5 +1,16 @@
 # orchard_uav_sim
 
+![Status: Work In Progress](https://img.shields.io/badge/Status-Work%20In%20Progress-f59e0b?style=flat-square)
+![Phase 0: Complete](https://img.shields.io/badge/Phase%200-Complete-10b981?style=flat-square)
+![MuJoCo](https://img.shields.io/badge/MuJoCo-3.2+-0ea5e9?style=flat-square)
+![Python](https://img.shields.io/badge/Python-3.12+-3776ab?style=flat-square&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat-square&logo=fastapi&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js-15-000000?style=flat-square&logo=nextdotjs&logoColor=white)
+![Three.js](https://img.shields.io/badge/Three.js-Digital%20Twin-049ef4?style=flat-square&logo=threedotjs&logoColor=white)
+![OpenCV](https://img.shields.io/badge/OpenCV-4--ArUco-5c3ee8?style=flat-square&logo=opencv&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-arm64%20%7C%20amd64-2496ed?style=flat-square&logo=docker&logoColor=white)
+![MLflow](https://img.shields.io/badge/MLflow-Planned-0194e2?style=flat-square&logo=mlflow&logoColor=white)
+
 > [!WARNING]
 > **Project Under Active Construction (Work In Progress)**
 > `orchard_uav_sim` is currently in active development. **Phase 0** (simulation foundation, teleoperation, dual cameras, 4-screen cockpit, and deterministic replay) is complete and runnable; **Phases 1 through 5** are planned and tracked below.
@@ -77,21 +88,27 @@ make test        # Run unit, integration (MuJoCo + ArUco + FastAPI), and contrac
 ## Proposed Roadmap
 
 ```mermaid
-flowchart TD
-    P0["Phase 0: Foundation, Teleop, Dual Cams, Cockpit & Replay (DONE)"]
-    P1["Phase 1: Autonomous Takeoff, Circular Orbit, 60s RTH & ArUco Precision Landing (ToDo)"]
-    P2["Phase 2: Procedural Mini-Orchard, Ground-Truth Registry, Sensor Noise & Wind (ToDo)"]
-    P3["Phase 3: EKF State Estimation, 3D Projection & Anti-Duplicate Lemon Mapping (ToDo)"]
-    P4["Phase 4: Multi-Tree 60s Survey, MLflow, ONNX Policies & /training Studio (ToDo)"]
-    P5["Phase 5: Optional PX4 SITL / MAVSDK, ORB-SLAM3, Domain Randomization & CI (ToDo)"]
+flowchart TB
+    subgraph row1["Foundation to Environment"]
+        direction LR
+        P0["Phase 0: Foundation, Teleop & Cockpit (DONE)"] --> P1["Phase 1: Orbit, 60s RTH & ArUco Landing (ToDo)"] --> P2["Phase 2: Mini-Orchard, Noise & Wind (ToDo)"]
+    end
 
-    P0 --> P1 --> P2 --> P3 --> P4 --> P5
+    subgraph row2["Perception to Autonomy & Sim-to-Real"]
+        direction RL
+        P3["Phase 3: EKF & Anti-Duplicate Mapping (ToDo)"] --> P4["Phase 4: 60s Survey, MLflow & Studio (ToDo)"] --> P5["Phase 5: PX4, ORB-SLAM3 & CI (ToDo)"]
+    end
+
+    row1 --> row2
+    row2 -.->|"Iterative Sim-to-Real Feedback"| row1
 
     classDef done fill:#064e3b,stroke:#6ee7b7,stroke-width:2px,color:#ecfdf5
     classDef todo fill:#111827,stroke:#4b5563,stroke-width:1.5px,color:#d1d5db
+    classDef group fill:#090d14,stroke:#334155,stroke-width:1px,color:#94a3b8
 
     class P0 done
     class P1,P2,P3,P4,P5 todo
+    class row1,row2 group
 ```
 
 ---
