@@ -6,12 +6,14 @@ const config: Config = {
     extend: {
       colors: {
         cockpit: {
-          bg: "#090d16",
-          panel: "#111827",
-          border: "#1f2937",
-          accent: "#38bdf8",
-          citrus: "#facc15",
-          safe: "#22c55e",
+          bg: "#000000",
+          panel: "#050908",
+          surface: "#0a110f",
+          border: "rgba(110, 231, 183, 0.22)",
+          accent: "#6ee7b7",
+          citrus: "#fde047",
+          safe: "#6ee7b7",
+          warn: "#f59e0b",
           danger: "#ef4444",
         },
       },

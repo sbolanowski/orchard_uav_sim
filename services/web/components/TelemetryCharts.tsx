@@ -47,10 +47,10 @@ function SparklineChart({ title, unit, series, minSpan = 1.0 }: MiniChartProps) 
   };
 
   return (
-    <div className="flex min-h-0 flex-col justify-between rounded-lg border border-slate-800 bg-slate-950/75 p-2.5">
+    <div className="flex min-h-0 flex-col justify-between rounded-lg border border-emerald-300/20 bg-black p-2.5">
       <div className="flex items-center justify-between text-[11px]">
-        <span className="font-semibold text-slate-200">{title}</span>
-        <span className="font-mono text-[10px] text-slate-400">
+        <span className="font-bold text-emerald-300">{title}</span>
+        <span className="font-mono text-[10px] text-emerald-300/55">
           [{minVal.toFixed(1)}, {maxVal.toFixed(1)}] {unit}
         </span>
       </div>
@@ -64,7 +64,7 @@ function SparklineChart({ title, unit, series, minSpan = 1.0 }: MiniChartProps) 
           y1={CHART_HEIGHT / 2}
           x2={CHART_WIDTH}
           y2={CHART_HEIGHT / 2}
-          stroke="#1e293b"
+          stroke="rgba(110, 231, 183, 0.16)"
           strokeDasharray="3 3"
           strokeWidth={1}
         />
@@ -82,7 +82,7 @@ function SparklineChart({ title, unit, series, minSpan = 1.0 }: MiniChartProps) 
         {series.map((s) => {
           const latest = s.values.length > 0 ? s.values[s.values.length - 1] : 0;
           return (
-            <span key={s.label} className="flex items-center gap-1 text-slate-300">
+            <span key={s.label} className="flex items-center gap-1 text-emerald-300/85">
               <span
                 className="inline-block h-2 w-2 rounded-full"
                 style={{ backgroundColor: s.color }}
@@ -100,15 +100,15 @@ interface TelemetryChartsProps {
   history: TelemetryFrame[];
 }
 
-/** Full-height 4-channel live sensor charts fitting zero-scroll cockpit grids. */
+/** Full-height 4-channel live sensor charts styled in black & emerald-300. */
 export function TelemetryCharts({ history }: TelemetryChartsProps) {
   return (
-    <section className="flex h-full min-h-0 flex-col rounded-xl border border-cockpit-border bg-cockpit-panel p-2.5">
+    <section className="flex h-full min-h-0 flex-col rounded-xl border border-emerald-300/25 bg-cockpit-panel p-2.5">
       <div className="mb-1.5 flex items-center justify-between">
-        <h2 className="font-mono text-[10px] font-bold uppercase tracking-widest text-slate-300">
+        <h2 className="font-mono text-[10px] font-bold uppercase tracking-widest text-emerald-300">
           Live Sensor Telemetry
         </h2>
-        <span className="font-mono text-[10px] text-slate-500">{history.length} samples</span>
+        <span className="font-mono text-[10px] text-emerald-300/50">{history.length} samples</span>
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-2 gap-2 lg:grid-cols-4">
         <SparklineChart
@@ -116,10 +116,10 @@ export function TelemetryCharts({ history }: TelemetryChartsProps) {
           unit="m"
           minSpan={1.5}
           series={[
-            { label: "Z", color: "#38bdf8", values: history.map((f) => f.pose.z) },
+            { label: "Z", color: "#6ee7b7", values: history.map((f) => f.pose.z) },
             {
               label: "RF",
-              color: "#facc15",
+              color: "#fde047",
               values: history.map((f) => f.rangefinder.distance_m),
             },
           ]}
@@ -132,10 +132,10 @@ export function TelemetryCharts({ history }: TelemetryChartsProps) {
             { label: "R", color: "#fb7185", values: history.map((f) => f.pose.roll * RAD_TO_DEG) },
             {
               label: "P",
-              color: "#34d399",
+              color: "#6ee7b7",
               values: history.map((f) => f.pose.pitch * RAD_TO_DEG),
             },
-            { label: "Y", color: "#a78bfa", values: history.map((f) => f.pose.yaw * RAD_TO_DEG) },
+            { label: "Y", color: "#38bdf8", values: history.map((f) => f.pose.yaw * RAD_TO_DEG) },
           ]}
         />
         <SparklineChart
@@ -144,8 +144,8 @@ export function TelemetryCharts({ history }: TelemetryChartsProps) {
           minSpan={4}
           series={[
             { label: "ax", color: "#f87171", values: history.map((f) => f.imu.ax) },
-            { label: "ay", color: "#4ade80", values: history.map((f) => f.imu.ay) },
-            { label: "az", color: "#60a5fa", values: history.map((f) => f.imu.az) },
+            { label: "ay", color: "#6ee7b7", values: history.map((f) => f.imu.ay) },
+            { label: "az", color: "#38bdf8", values: history.map((f) => f.imu.az) },
           ]}
         />
         <SparklineChart
@@ -153,8 +153,8 @@ export function TelemetryCharts({ history }: TelemetryChartsProps) {
           unit="rad/s"
           minSpan={1.0}
           series={[
-            { label: "gx", color: "#f97316", values: history.map((f) => f.imu.gx) },
-            { label: "gy", color: "#2dd4bf", values: history.map((f) => f.imu.gy) },
+            { label: "gx", color: "#fbbf24", values: history.map((f) => f.imu.gx) },
+            { label: "gy", color: "#6ee7b7", values: history.map((f) => f.imu.gy) },
             { label: "gz", color: "#c084fc", values: history.map((f) => f.imu.gz) },
           ]}
         />

@@ -113,6 +113,7 @@ class ArUcoMarkerSchema(BaseModel):
 
     marker_id: int
     center_px: tuple[float, float]
+    corners_px: list[tuple[float, float]] = Field(default_factory=list)
     corner_count: int
 
 

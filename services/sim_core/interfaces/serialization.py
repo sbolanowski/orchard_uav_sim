@@ -166,6 +166,7 @@ def serialize_telemetry(snapshot: TelemetrySnapshot) -> dict[str, object]:
             {
                 "marker_id": det.marker_id,
                 "center_px": [round(det.center_px[0], 1), round(det.center_px[1], 1)],
+                "corners_px": [[round(pt[0], 1), round(pt[1], 1)] for pt in det.corners_px],
                 "corner_count": len(det.corners_px),
             }
             for det in snapshot.aruco_detections
@@ -195,6 +196,7 @@ def serialize_camera_bundle(bundle: CameraBundle) -> dict[str, object]:
             {
                 "marker_id": det.marker_id,
                 "center_px": [round(det.center_px[0], 1), round(det.center_px[1], 1)],
+                "corners_px": [[round(pt[0], 1), round(pt[1], 1)] for pt in det.corners_px],
                 "corner_count": len(det.corners_px),
             }
             for det in bundle.aruco_detections

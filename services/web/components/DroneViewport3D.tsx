@@ -491,15 +491,15 @@ export function DroneViewport3D({
 
   return (
     <section
-      className={`relative flex min-h-0 flex-col overflow-hidden rounded-xl border border-cockpit-border bg-cockpit-panel ${className}`}
+      className={`relative flex min-h-0 flex-col overflow-hidden rounded-xl border border-emerald-300/25 bg-black ${className}`}
     >
-      <div className="z-10 flex items-center justify-between border-b border-cockpit-border bg-slate-900/90 px-3 py-1.5">
+      <div className="z-10 flex items-center justify-between border-b border-emerald-300/20 bg-cockpit-panel px-3 py-1.5">
         <div className="flex items-center gap-2">
-          <h2 className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-200">
+          <h2 className="font-mono text-[11px] font-bold uppercase tracking-wider text-emerald-300">
             3D Orchard Arena
           </h2>
           {telemetry && (
-            <span className="font-mono text-[11px] text-sky-300">
+            <span className="font-mono text-[11px] text-emerald-300/75">
               ENU ({telemetry.pose.x.toFixed(2)}, {telemetry.pose.y.toFixed(2)},{" "}
               {telemetry.pose.z.toFixed(2)}) m
             </span>
@@ -511,10 +511,10 @@ export function DroneViewport3D({
               key={m.id}
               type="button"
               onClick={() => setCameraMode(m.id)}
-              className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold transition ${
+              className={`rounded border px-2 py-0.5 font-mono text-[10px] font-semibold transition ${
                 cameraMode === m.id
-                  ? "bg-sky-500 text-slate-950"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                  ? "border-emerald-300 bg-emerald-300 text-black"
+                  : "border-emerald-300/25 bg-black text-emerald-300/80 hover:bg-emerald-300/15"
               }`}
             >
               {m.label}

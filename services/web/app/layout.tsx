@@ -3,15 +3,15 @@ import type { ReactNode } from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "CitrusGuard-Sim | Autonomous Orchard UAV Cockpit",
+  title: "CitrusGuard-Sim | Tactical Orchard UAV Cockpit",
   description:
-    "Phase 0 MuJoCo teleoperation cockpit, dual-camera 4-ArUco HUD, live telemetry charts, and deterministic episode replay.",
+    "Phase 0 MuJoCo teleoperation cockpit, fighter-jet HUD, Airbus-style PFD, vector ArUco detection, and deterministic replay.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-cockpit-bg text-slate-100 antialiased">{children}</body>
+      <body className="min-h-screen bg-black text-emerald-300 antialiased">{children}</body>
     </html>
   );
 }

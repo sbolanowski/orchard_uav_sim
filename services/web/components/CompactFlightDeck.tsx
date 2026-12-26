@@ -21,7 +21,7 @@ const ZERO_VEC: TeleopCommandPayload = {
   yaw_rate_radps: 0,
 };
 
-/** Compact ergonomic flight control deck with explicit ARM/DISARM motors switch. */
+/** Compact tactical flight control deck styled in pure black & emerald-300. */
 export function CompactFlightDeck({
   config,
   telemetry,
@@ -87,24 +87,24 @@ export function CompactFlightDeck({
   const keys = teleop.activeKeys;
 
   return (
-    <section className="flex flex-1 flex-col justify-between gap-2 rounded-xl border border-cockpit-border bg-cockpit-panel p-2.5">
+    <section className="flex flex-1 flex-col justify-between gap-2 rounded-xl border border-emerald-300/25 bg-cockpit-panel p-2.5">
       {/* Primary Motor Arm/Disarm Bar */}
       <div className="flex items-center gap-2">
         <button
           type="button"
           disabled={disabled || busy === "arm" || (!motorsArmed && (estopActive || batteryDepleted))}
           onClick={() => void handleToggleArm()}
-          className={`flex-1 rounded-lg py-2 font-mono text-xs font-extrabold uppercase tracking-wider transition disabled:opacity-40 ${
+          className={`flex-1 rounded-lg py-2 font-mono text-xs font-extrabold uppercase tracking-wider transition disabled:opacity-35 ${
             motorsArmed
-              ? "bg-amber-500/20 text-amber-300 ring-1 ring-amber-400 hover:bg-amber-500/30"
-              : "bg-emerald-500 text-slate-950 shadow hover:bg-emerald-400"
+              ? "border border-amber-400/70 bg-black text-amber-300 hover:bg-amber-400/10"
+              : "bg-emerald-300 text-black shadow-[0_0_14px_rgba(110,231,183,0.35)] hover:bg-emerald-200"
           }`}
         >
           {motorsArmed ? "■ DISARM MOTORS" : "▶ ARM MOTORS (START)"}
         </button>
 
         <div className="flex items-center gap-1.5">
-          <span className="font-mono text-[10px] text-slate-400">
+          <span className="font-mono text-[10px] text-emerald-300/70">
             SPD {Math.round(teleop.speedScale * 100)}%
           </span>
           <input
@@ -115,22 +115,22 @@ export function CompactFlightDeck({
             value={teleop.speedScale}
             disabled={flightLocked}
             onChange={(e) => teleop.setSpeedScale(Number(e.target.value))}
-            className="w-16 accent-sky-400"
+            className="w-16 accent-emerald-300"
           />
         </div>
       </div>
 
-      {/* Tactile D-Pad + Altitude Cluster (locked while disarmed) */}
+      {/* Tactile D-Pad + Altitude Cluster */}
       <div className="grid grid-cols-5 gap-1.5">
         <button
           type="button"
           disabled={flightLocked}
           {...bindHold({ vx_mps: 0, vy_mps: 0, vz_mps: 0, yaw_rate_radps: 1 })}
-          className={`rounded py-1.5 font-mono text-[11px] font-bold ${
+          className={`rounded border py-1.5 font-mono text-[11px] font-bold ${
             keys.has("KeyQ") && !flightLocked
-              ? "bg-sky-400 text-slate-950"
-              : "bg-slate-800 text-slate-200 hover:bg-slate-700"
-          } disabled:opacity-35`}
+              ? "border-emerald-300 bg-emerald-300 text-black"
+              : "border-emerald-300/25 bg-black text-emerald-300 hover:bg-emerald-300/15"
+          } disabled:opacity-30`}
         >
           Q ↺
         </button>
@@ -138,11 +138,11 @@ export function CompactFlightDeck({
           type="button"
           disabled={flightLocked}
           {...bindHold({ vx_mps: 1, vy_mps: 0, vz_mps: 0, yaw_rate_radps: 0 })}
-          className={`rounded py-1.5 font-mono text-[11px] font-bold ${
+          className={`rounded border py-1.5 font-mono text-[11px] font-bold ${
             (keys.has("KeyW") || keys.has("ArrowUp")) && !flightLocked
-              ? "bg-sky-400 text-slate-950"
-              : "bg-slate-800 text-slate-200 hover:bg-slate-700"
-          } disabled:opacity-35`}
+              ? "border-emerald-300 bg-emerald-300 text-black"
+              : "border-emerald-300/25 bg-black text-emerald-300 hover:bg-emerald-300/15"
+          } disabled:opacity-30`}
         >
           W ↑
         </button>
@@ -150,11 +150,11 @@ export function CompactFlightDeck({
           type="button"
           disabled={flightLocked}
           {...bindHold({ vx_mps: 0, vy_mps: 0, vz_mps: 0, yaw_rate_radps: -1 })}
-          className={`rounded py-1.5 font-mono text-[11px] font-bold ${
+          className={`rounded border py-1.5 font-mono text-[11px] font-bold ${
             keys.has("KeyE") && !flightLocked
-              ? "bg-sky-400 text-slate-950"
-              : "bg-slate-800 text-slate-200 hover:bg-slate-700"
-          } disabled:opacity-35`}
+              ? "border-emerald-300 bg-emerald-300 text-black"
+              : "border-emerald-300/25 bg-black text-emerald-300 hover:bg-emerald-300/15"
+          } disabled:opacity-30`}
         >
           E ↻
         </button>
@@ -162,11 +162,11 @@ export function CompactFlightDeck({
           type="button"
           disabled={flightLocked}
           {...bindHold({ vx_mps: 0, vy_mps: 0, vz_mps: 1, yaw_rate_radps: 0 })}
-          className={`col-span-2 rounded py-1.5 font-mono text-[11px] font-bold ${
+          className={`col-span-2 rounded border py-1.5 font-mono text-[11px] font-bold ${
             (keys.has("Space") || keys.has("KeyR")) && !flightLocked
-              ? "bg-emerald-400 text-slate-950"
-              : "bg-emerald-600/30 text-emerald-200 ring-1 ring-emerald-500/40 hover:bg-emerald-600/50"
-          } disabled:opacity-35`}
+              ? "border-emerald-300 bg-emerald-300 text-black"
+              : "border-emerald-300/45 bg-emerald-300/10 text-emerald-300 hover:bg-emerald-300/20"
+          } disabled:opacity-30`}
         >
           ▲ CLIMB (Space)
         </button>
@@ -175,11 +175,11 @@ export function CompactFlightDeck({
           type="button"
           disabled={flightLocked}
           {...bindHold({ vx_mps: 0, vy_mps: 1, vz_mps: 0, yaw_rate_radps: 0 })}
-          className={`rounded py-1.5 font-mono text-[11px] font-bold ${
+          className={`rounded border py-1.5 font-mono text-[11px] font-bold ${
             (keys.has("KeyA") || keys.has("ArrowLeft")) && !flightLocked
-              ? "bg-sky-400 text-slate-950"
-              : "bg-slate-800 text-slate-200 hover:bg-slate-700"
-          } disabled:opacity-35`}
+              ? "border-emerald-300 bg-emerald-300 text-black"
+              : "border-emerald-300/25 bg-black text-emerald-300 hover:bg-emerald-300/15"
+          } disabled:opacity-30`}
         >
           A ←
         </button>
@@ -187,11 +187,11 @@ export function CompactFlightDeck({
           type="button"
           disabled={flightLocked}
           {...bindHold({ vx_mps: -1, vy_mps: 0, vz_mps: 0, yaw_rate_radps: 0 })}
-          className={`rounded py-1.5 font-mono text-[11px] font-bold ${
+          className={`rounded border py-1.5 font-mono text-[11px] font-bold ${
             (keys.has("KeyS") || keys.has("ArrowDown")) && !flightLocked
-              ? "bg-sky-400 text-slate-950"
-              : "bg-slate-800 text-slate-200 hover:bg-slate-700"
-          } disabled:opacity-35`}
+              ? "border-emerald-300 bg-emerald-300 text-black"
+              : "border-emerald-300/25 bg-black text-emerald-300 hover:bg-emerald-300/15"
+          } disabled:opacity-30`}
         >
           S ↓
         </button>
@@ -199,11 +199,11 @@ export function CompactFlightDeck({
           type="button"
           disabled={flightLocked}
           {...bindHold({ vx_mps: 0, vy_mps: -1, vz_mps: 0, yaw_rate_radps: 0 })}
-          className={`rounded py-1.5 font-mono text-[11px] font-bold ${
+          className={`rounded border py-1.5 font-mono text-[11px] font-bold ${
             (keys.has("KeyD") || keys.has("ArrowRight")) && !flightLocked
-              ? "bg-sky-400 text-slate-950"
-              : "bg-slate-800 text-slate-200 hover:bg-slate-700"
-          } disabled:opacity-35`}
+              ? "border-emerald-300 bg-emerald-300 text-black"
+              : "border-emerald-300/25 bg-black text-emerald-300 hover:bg-emerald-300/15"
+          } disabled:opacity-30`}
         >
           D →
         </button>
@@ -211,11 +211,11 @@ export function CompactFlightDeck({
           type="button"
           disabled={flightLocked}
           {...bindHold({ vx_mps: 0, vy_mps: 0, vz_mps: -1, yaw_rate_radps: 0 })}
-          className={`col-span-2 rounded py-1.5 font-mono text-[11px] font-bold ${
+          className={`col-span-2 rounded border py-1.5 font-mono text-[11px] font-bold ${
             (keys.has("ShiftLeft") || keys.has("KeyF")) && !flightLocked
-              ? "bg-amber-400 text-slate-950"
-              : "bg-amber-600/30 text-amber-200 ring-1 ring-amber-500/40 hover:bg-amber-600/50"
-          } disabled:opacity-35`}
+              ? "border-amber-300 bg-amber-300 text-black"
+              : "border-amber-400/40 bg-amber-400/10 text-amber-300 hover:bg-amber-400/20"
+          } disabled:opacity-30`}
         >
           ▼ DESCEND (F)
         </button>
@@ -227,10 +227,10 @@ export function CompactFlightDeck({
           type="button"
           disabled={flightLocked}
           onClick={() => teleop.triggerTakeoffAssist()}
-          className={`rounded py-1.5 font-mono text-[10px] font-bold transition disabled:opacity-35 ${
+          className={`rounded border py-1.5 font-mono text-[10px] font-bold transition disabled:opacity-30 ${
             teleop.takeoffActive
-              ? "bg-emerald-400 text-slate-950"
-              : "bg-sky-500/25 text-sky-200 ring-1 ring-sky-400/50 hover:bg-sky-500/40"
+              ? "border-emerald-300 bg-emerald-300 text-black"
+              : "border-emerald-300/45 bg-emerald-300/10 text-emerald-300 hover:bg-emerald-300/20"
           }`}
         >
           {teleop.takeoffActive ? "CLIMBING..." : "TAKEOFF"}
@@ -239,7 +239,7 @@ export function CompactFlightDeck({
           type="button"
           disabled={flightLocked}
           onClick={() => teleop.sendZeroHover()}
-          className="rounded bg-slate-800 py-1.5 font-mono text-[10px] font-bold text-slate-200 hover:bg-slate-700 disabled:opacity-35"
+          className="rounded border border-emerald-300/25 bg-black py-1.5 font-mono text-[10px] font-bold text-emerald-300 hover:bg-emerald-300/15 disabled:opacity-30"
         >
           HOVER
         </button>
@@ -247,10 +247,10 @@ export function CompactFlightDeck({
           type="button"
           disabled={disabled || busy === "rec"}
           onClick={() => void handleToggleRec()}
-          className={`rounded py-1.5 font-mono text-[10px] font-bold disabled:opacity-40 ${
+          className={`rounded border py-1.5 font-mono text-[10px] font-bold disabled:opacity-35 ${
             isRecording
-              ? "bg-rose-500/25 text-rose-300 ring-1 ring-rose-500"
-              : "bg-slate-800 text-slate-200 hover:bg-slate-700"
+              ? "border-rose-500 bg-rose-500/20 text-rose-300"
+              : "border-emerald-300/25 bg-black text-emerald-300 hover:bg-emerald-300/15"
           }`}
         >
           {isRecording ? "■ SAVE" : "● REC"}
@@ -262,7 +262,7 @@ export function CompactFlightDeck({
             value={seedInput}
             disabled={disabled}
             onChange={(e) => setSeedInput(Math.max(0, Number(e.target.value)))}
-            className="w-11 rounded border border-slate-700 bg-slate-900 px-1 py-1 font-mono text-[10px] text-slate-200"
+            className="w-11 rounded border border-emerald-300/25 bg-black px-1 py-1 font-mono text-[10px] text-emerald-300 focus:border-emerald-300 focus:outline-none"
             title="Episode RNG Seed"
           />
           <button
@@ -270,7 +270,7 @@ export function CompactFlightDeck({
             disabled={disabled || busy === "reset"}
             onClick={() => void handleReset()}
             title="Reset Episode & Recharge Battery to 100%"
-            className="flex-1 rounded bg-slate-800 py-1.5 font-mono text-[10px] font-bold text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+            className="flex-1 rounded border border-emerald-300/25 bg-black py-1.5 font-mono text-[10px] font-bold text-emerald-300 hover:bg-emerald-300/15 disabled:opacity-35"
           >
             RST
           </button>
@@ -282,10 +282,10 @@ export function CompactFlightDeck({
         type="button"
         disabled={disabled}
         onClick={() => void teleop.triggerEstop()}
-        className={`w-full rounded-lg py-1.5 font-mono text-xs font-extrabold uppercase tracking-widest transition disabled:opacity-40 ${
+        className={`w-full rounded-lg border py-1.5 font-mono text-xs font-extrabold uppercase tracking-widest transition disabled:opacity-35 ${
           estopActive
-            ? "bg-red-700 text-white ring-2 ring-red-400"
-            : "bg-red-600 text-white hover:bg-red-500"
+            ? "border-red-400 bg-red-700 text-white"
+            : "border-red-500/70 bg-red-600/90 text-white hover:bg-red-500"
         }`}
       >
         {estopActive ? "E-STOP LATCHED — CLICK RST" : "EMERGENCY STOP (ESC)"}

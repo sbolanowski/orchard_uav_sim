@@ -139,6 +139,7 @@ export interface BatteryData {
 export interface ArUcoMarkerSummary {
   marker_id: number;
   center_px: [number, number];
+  corners_px?: [number, number][];
   corner_count: number;
 }
 

@@ -10,8 +10,8 @@ cameras:
     pitch_down_deg: 10.0
   downward:
     name: "downward_cam"
-    width_px: 320
-    height_px: 240
+    width_px: 480
+    height_px: 360
     fovy_deg: 72.0
     mount_position_m: [0.0, 0.0, -0.045]
 

@@ -36,28 +36,28 @@ export function ReplayPanel({
   onChangeSpeed,
 }: ReplayPanelProps) {
   return (
-    <section className="rounded-xl border border-cockpit-border bg-cockpit-panel p-3">
+    <section className="flex h-full flex-col rounded-xl border border-emerald-300/25 bg-cockpit-panel p-3">
       <div className="mb-2 flex items-center justify-between">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+        <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-emerald-300">
           Deterministic Replay &amp; Audit Events
         </h2>
         <button
           type="button"
           onClick={onRefresh}
-          className="rounded bg-slate-800 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-700"
+          className="rounded border border-emerald-300/25 bg-black px-2 py-1 font-mono text-[11px] text-emerald-300 hover:bg-emerald-300/15"
         >
-          Refresh List
+          Refresh
         </button>
       </div>
 
       {episodes.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-slate-800 p-4 text-center text-xs text-slate-400">
+        <p className="rounded-lg border border-dashed border-emerald-300/25 p-4 text-center font-mono text-xs text-emerald-300/60">
           No recorded episodes found in <code>artifacts/episodes/</code>. Record a flight in Live
           mode or run the Phase 0 smoke script.
         </p>
       ) : (
-        <div className="space-y-3">
-          <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
+          <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
             {episodes.map((ep) => {
               const selected = ep.run_id === selectedRunId;
               return (
@@ -67,13 +67,13 @@ export function ReplayPanel({
                   onClick={() => onSelectEpisode(ep.run_id)}
                   className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-2 text-left transition ${
                     selected
-                      ? "border-sky-500 bg-sky-500/15 text-sky-100"
-                      : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-700"
+                      ? "border-emerald-300 bg-emerald-300/15 text-emerald-300"
+                      : "border-emerald-300/20 bg-black text-emerald-300/75 hover:border-emerald-300/45"
                   }`}
                 >
                   <div>
-                    <div className="font-mono text-xs font-semibold">{ep.run_id}</div>
-                    <div className="text-[10px] text-slate-400">
+                    <div className="font-mono text-xs font-bold">{ep.run_id}</div>
+                    <div className="text-[10px] text-emerald-300/55">
                       seed={ep.seed} • {ep.duration_s.toFixed(1)}s • {ep.sample_count} samples •
                       maxZ={ep.max_altitude_m.toFixed(2)}m
                     </div>
@@ -88,13 +88,13 @@ export function ReplayPanel({
           </div>
 
           {selectedRunId && (
-            <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
+            <div className="flex min-h-0 flex-1 flex-col rounded-lg border border-emerald-300/20 bg-black p-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <button
                   type="button"
                   disabled={loading || totalFrames === 0}
                   onClick={onTogglePlay}
-                  className="rounded bg-sky-500 px-3 py-1 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-40"
+                  className="rounded bg-emerald-300 px-3 py-1 font-mono text-xs font-bold text-black hover:bg-emerald-200 disabled:opacity-35"
                 >
                   {isPlaying ? "❚❚ Pause" : "▶ Play"}
                 </button>
@@ -104,17 +104,17 @@ export function ReplayPanel({
                       key={spd}
                       type="button"
                       onClick={() => onChangeSpeed(spd)}
-                      className={`rounded px-2 py-0.5 font-mono text-[11px] ${
+                      className={`rounded border px-2 py-0.5 font-mono text-[11px] ${
                         speedMultiplier === spd
-                          ? "bg-amber-400 text-slate-950 font-semibold"
-                          : "bg-slate-800 text-slate-300"
+                          ? "border-emerald-300 bg-emerald-300 font-bold text-black"
+                          : "border-emerald-300/25 bg-cockpit-panel text-emerald-300/80"
                       }`}
                     >
                       {spd}x
                     </button>
                   ))}
                 </div>
-                <span className="font-mono text-[11px] text-slate-400">
+                <span className="font-mono text-[11px] text-emerald-300/70">
                   Frame {totalFrames > 0 ? currentIndex + 1 : 0} / {totalFrames}
                 </span>
               </div>
@@ -126,24 +126,22 @@ export function ReplayPanel({
                 value={currentIndex}
                 disabled={totalFrames === 0}
                 onChange={(e) => onSeek(Number(e.target.value))}
-                className="mt-2 w-full accent-sky-400"
+                className="mt-2 w-full accent-emerald-300"
               />
 
-              <div className="mt-2.5">
-                <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+              <div className="mt-2.5 flex min-h-0 flex-1 flex-col">
+                <div className="mb-1 font-mono text-[10px] font-bold uppercase tracking-wide text-emerald-300/65">
                   Audit Events ({events.length})
                 </div>
-                <div className="max-h-28 space-y-1 overflow-y-auto font-mono text-[10px]">
+                <div className="min-h-0 flex-1 space-y-1 overflow-y-auto font-mono text-[10px]">
                   {events.map((ev, idx) => (
                     <div
                       key={`${ev.event_type}-${idx}`}
-                      className="flex items-center justify-between rounded bg-slate-900/90 px-2 py-1 text-slate-300"
+                      className="rounded border border-emerald-300/15 bg-cockpit-panel px-2 py-1 text-emerald-300/85"
                     >
-                      <span>
-                        <span className="text-sky-400">[{ev.sim_time_s.toFixed(2)}s]</span>{" "}
-                        <span className="font-semibold text-amber-300">{ev.event_type}</span> —{" "}
-                        {ev.message}
-                      </span>
+                      <span className="text-emerald-300/55">[{ev.sim_time_s.toFixed(2)}s]</span>{" "}
+                      <span className="font-bold text-emerald-300">{ev.event_type}</span> —{" "}
+                      {ev.message}
                     </div>
                   ))}
                 </div>

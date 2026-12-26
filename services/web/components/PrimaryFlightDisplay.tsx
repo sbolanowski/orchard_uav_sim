@@ -1,94 +1,220 @@
 "use client";
 
-import { FULL_CIRCLE_DEG, RAD_TO_DEG } from "@/lib/constants";
+import { RAD_TO_DEG } from "@/lib/constants";
 import type { TelemetryFrame } from "@/lib/contracts";
 
 interface PrimaryFlightDisplayProps {
   telemetry: TelemetryFrame | null;
 }
 
-const BANK_TICKS_DEG = [-45, -30, -20, -10, 0, 10, 20, 30, 45] as const;
-const PFD_PITCH_PX_PER_DEG = 3.2;
+const PITCH_PX_PER_DEG = 3.5;
+const SPEED_PX_PER_UNIT = 38;
+const ALT_PX_PER_UNIT = 38;
+const BANK_RECT_TICKS_DEG = [-30, -20, -10, 10, 20, 30] as const;
 
 /**
- * Aviation-grade Primary Flight Display (PFD):
- * Sky/Ground Artificial Horizon, Bank-Angle Arc, Speed/Altitude/VSI Digital Ribbons,
- * and a rotating Horizontal Situation Indicator (HSI) Compass Rose below.
+ * Airbus A320-style Primary Flight Display (PFD):
+ * - Pure black instrument frame
+ * - Clipped circular-top/bottom blue sky & brown earth attitude sphere
+ * - White pitch ladder with green Flight Director crossbars & yellow/black L-wings
+ * - Top bank-angle arc with hollow rectangular ticks & yellow roll/slip pointer
+ * - Left airspeed tape with yellow/magenta caret + bottom-left emerald speed readout
+ * - Right altitude tape with cyan/yellow rolling green digital readout + STD/AGL box
+ * - Far-right tapered vertical speed (VSI) bar with green deflection needle
  */
 export function PrimaryFlightDisplay({ telemetry }: PrimaryFlightDisplayProps) {
   const rollDeg = (telemetry?.pose.roll ?? 0) * RAD_TO_DEG;
   const pitchDeg = (telemetry?.pose.pitch ?? 0) * RAD_TO_DEG;
-  const headingDeg =
-    (((90 - (telemetry?.pose.yaw ?? 0) * RAD_TO_DEG) % FULL_CIRCLE_DEG) + FULL_CIRCLE_DEG) %
-    FULL_CIRCLE_DEG;
-
   const gs = Math.hypot(telemetry?.velocity.vx ?? 0, telemetry?.velocity.vy ?? 0);
   const alt = telemetry?.pose.z ?? 0;
+  const agl = telemetry?.rangefinder.distance_m ?? 0;
   const vsi = telemetry?.velocity.vz ?? 0;
-  const slipOffset = Math.max(-14, Math.min(14, (telemetry?.imu.ay ?? 0) * 3.5));
+
+  // Flight Director cues driven by commanded vs actual velocity
+  const cmdVx = telemetry?.teleop_applied.vx_mps ?? 0;
+  const cmdVy = telemetry?.teleop_applied.vy_mps ?? 0;
+  const cmdVz = telemetry?.teleop_applied.vz_mps ?? 0;
+  const fdX = Math.max(-44, Math.min(44, -cmdVy * 12));
+  const fdY = Math.max(-42, Math.min(42, -(cmdVz - vsi) * 14 - cmdVx * 4));
+  const slipPx = Math.max(-10, Math.min(10, (telemetry?.imu.ay ?? 0) * 3));
+
+  // Speed tape ticks around current groundspeed (0.5 m/s increments)
+  const spdBase = Math.floor(gs * 2) / 2;
+  const speedTicks: number[] = [];
+  for (let i = -6; i <= 6; i++) {
+    const val = Number((spdBase + i * 0.5).toFixed(1));
+    if (val >= 0) speedTicks.push(val);
+  }
+
+  // Altitude tape ticks around current altitude (0.5 m increments)
+  const altBase = Math.floor(alt * 2) / 2;
+  const altTicks: number[] = [];
+  for (let i = -6; i <= 6; i++) {
+    const val = Number((altBase + i * 0.5).toFixed(1));
+    if (val >= 0) altTicks.push(val);
+  }
+
+  // Digital altitude drum decomposition (whole meters + rolling decimeters/centimeters)
+  const altWhole = Math.floor(Math.max(0, alt));
+  const altFrac = Math.round((Math.max(0, alt) - altWhole) * 100);
+  const altFracAbove = (altFrac + 20) % 100;
+  const altFracBelow = (altFrac + 80) % 100;
+
+  // VSI needle endpoint (non-linear Airbus-like scale up to ±3 m/s)
+  const clampedVsi = Math.max(-3, Math.min(3, vsi));
+  const vsiNeedleY = 128 - (clampedVsi / 3) * 86;
 
   return (
-    <section className="flex flex-col rounded-xl border border-cockpit-border bg-slate-950 p-2.5">
-      <div className="mb-1.5 flex items-center justify-between">
-        <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-sky-300">
-          Primary Flight Display (PFD)
+    <section className="flex flex-col rounded-xl border border-emerald-300/25 bg-black p-2">
+      <div className="mb-1 flex items-center justify-between px-1 font-mono text-[10px]">
+        <span className="font-bold uppercase tracking-widest text-emerald-300">
+          Primary Flight Display
         </span>
-        <span className="font-mono text-[10px] text-slate-400">
+        <span className="text-emerald-300/65">
           R {rollDeg.toFixed(1)}° • P {pitchDeg.toFixed(1)}°
         </span>
       </div>
 
-      <svg viewBox="0 0 340 285" className="w-full select-none">
+      <svg viewBox="0 0 400 264" className="w-full select-none bg-black">
         <defs>
-          <clipPath id="pfd-horizon-clip">
-            <rect x="64" y="18" width="212" height="162" rx="14" />
+          {/* Authentic Airbus Attitude Indicator shape: circular top/bottom with vertical sides */}
+          <clipPath id="airbus-ai-clip">
+            <path d="M 116 62 A 92 92 0 0 1 284 62 L 284 194 A 92 92 0 0 1 116 194 Z" />
           </clipPath>
-          <linearGradient id="pfd-sky" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#0369a1" />
-            <stop offset="100%" stopColor="#38bdf8" />
-          </linearGradient>
-          <linearGradient id="pfd-ground" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#92400e" />
-            <stop offset="100%" stopColor="#451a03" />
-          </linearGradient>
+          <clipPath id="airbus-spd-clip">
+            <rect x="8" y="24" width="60" height="204" />
+          </clipPath>
+          <clipPath id="airbus-alt-clip">
+            <rect x="306" y="24" width="46" height="204" />
+          </clipPath>
         </defs>
 
-        {/* Attitude Indicator Sky / Ground Ball */}
-        <g clipPath="url(#pfd-horizon-clip)">
+        {/* ===================== LEFT AIRSPEED TAPE ===================== */}
+        <rect x="10" y="24" width="52" height="204" fill="#475569" fillOpacity="0.68" />
+        <line x1="10" y1="24" x2="72" y2="24" stroke="#e2e8f0" strokeWidth="1.5" />
+        <line x1="10" y1="228" x2="72" y2="228" stroke="#e2e8f0" strokeWidth="1.5" />
+        <line x1="62" y1="24" x2="62" y2="228" stroke="#e2e8f0" strokeWidth="1.5" />
+
+        <g clipPath="url(#airbus-spd-clip)">
+          {speedTicks.map((val) => {
+            const y = 128 - (val - gs) * SPEED_PX_PER_UNIT;
+            const isWhole = Math.abs(val - Math.round(val)) < 1e-3;
+            return (
+              <g key={val}>
+                <line
+                  x1={isWhole ? 52 : 56}
+                  y1={y}
+                  x2={62}
+                  y2={y}
+                  stroke="#f8fafc"
+                  strokeWidth={isWhole ? 1.6 : 1.1}
+                />
+                {isWhole && (
+                  <text
+                    x="47"
+                    y={y + 4.5}
+                    textAnchor="end"
+                    fill="#f8fafc"
+                    fontSize="12.5"
+                    fontFamily="monospace"
+                    fontWeight="600"
+                  >
+                    {val.toFixed(0)}.0
+                  </text>
+                )}
+              </g>
+            );
+          })}
+        </g>
+
+        {/* Left Airspeed Yellow Index Line & Magenta/Yellow Caret */}
+        <line x1="6" y1="128" x2="14" y2="128" stroke="#fde047" strokeWidth="2.2" />
+        <line x1="50" y1="128" x2="64" y2="128" stroke="#fde047" strokeWidth="2.2" />
+        <polygon
+          points="62,128 76,120 76,136"
+          fill="#000000"
+          stroke="#e879f9"
+          strokeWidth="1.8"
+        />
+        <polygon points="65,128 74,123 74,133" fill="#fde047" />
+
+        {/* Bottom-left green groundspeed readout (like Mach .647) */}
+        <text
+          x="16"
+          y="252"
+          fill="#6ee7b7"
+          fontSize="13.5"
+          fontFamily="monospace"
+          fontWeight="700"
+        >
+          .{String(Math.round(gs * 100)).padStart(3, "0")}
+        </text>
+        <text x="58" y="252" fill="rgba(110,231,183,0.6)" fontSize="9" fontFamily="monospace">
+          m/s
+        </text>
+
+        {/* ===================== CENTER ATTITUDE INDICATOR ===================== */}
+        <g clipPath="url(#airbus-ai-clip)">
           <g
-            transform={`translate(170, 99) rotate(${-rollDeg.toFixed(2)}) translate(0, ${(
-              pitchDeg * PFD_PITCH_PX_PER_DEG
+            transform={`translate(200, 128) rotate(${-rollDeg.toFixed(2)}) translate(0, ${(
+              pitchDeg * PITCH_PX_PER_DEG
             ).toFixed(2)})`}
           >
-            <rect x="-240" y="-240" width="480" height="240" fill="url(#pfd-sky)" />
-            <rect x="-240" y="0" width="480" height="240" fill="url(#pfd-ground)" />
-            <line x1="-240" y1="0" x2="240" y2="0" stroke="#f8fafc" strokeWidth="2" />
+            {/* Sky Blue & Earth Brown Hemispheres */}
+            <rect x="-240" y="-260" width="480" height="260" fill="#1689cf" />
+            <rect x="-240" y="0" width="480" height="260" fill="#6d3b16" />
 
-            {[-20, -10, -5, 5, 10, 20].map((deg) => {
-              const y = -deg * PFD_PITCH_PX_PER_DEG;
-              const halfW = deg % 10 === 0 ? 30 : 14;
+            {/* White Horizon Line with Heading Tick Notches */}
+            <line x1="-220" y1="0" x2="220" y2="0" stroke="#ffffff" strokeWidth="1.8" />
+            {[-60, -30, 0, 30, 60].map((tx) => (
+              <line
+                key={tx}
+                x1={tx}
+                y1="0"
+                x2={tx}
+                y2="5"
+                stroke="#ffffff"
+                strokeWidth="1.4"
+              />
+            ))}
+
+            {/* White Pitch Ladder (±2.5°, ±5°, ±10°, ±20°) */}
+            {[-20, -10, -5, -2.5, 2.5, 5, 10, 20].map((deg) => {
+              const y = -deg * PITCH_PX_PER_DEG;
+              const isMajor = Math.abs(deg) === 10 || Math.abs(deg) === 20;
+              const isMid = Math.abs(deg) === 5;
+              const halfW = isMajor ? 28 : isMid ? 14 : 7;
               return (
                 <g key={deg}>
-                  <line x1={-halfW} y1={y} x2={halfW} y2={y} stroke="#f8fafc" strokeWidth="1.4" />
-                  {deg % 10 === 0 && (
+                  <line
+                    x1={-halfW}
+                    y1={y}
+                    x2={halfW}
+                    y2={y}
+                    stroke="#ffffff"
+                    strokeWidth={isMajor ? 1.8 : 1.4}
+                  />
+                  {isMajor && (
                     <>
                       <text
-                        x={-halfW - 4}
-                        y={y + 3}
+                        x={-halfW - 10}
+                        y={y + 4}
                         textAnchor="end"
-                        fill="#f8fafc"
-                        fontSize="8.5"
+                        fill="#ffffff"
+                        fontSize="11"
                         fontFamily="monospace"
+                        fontWeight="700"
                       >
                         {Math.abs(deg)}
                       </text>
                       <text
-                        x={halfW + 4}
-                        y={y + 3}
+                        x={halfW + 10}
+                        y={y + 4}
                         textAnchor="start"
-                        fill="#f8fafc"
-                        fontSize="8.5"
+                        fill="#ffffff"
+                        fontSize="11"
                         fontFamily="monospace"
+                        fontWeight="700"
                       >
                         {Math.abs(deg)}
                       </text>
@@ -97,195 +223,293 @@ export function PrimaryFlightDisplay({ telemetry }: PrimaryFlightDisplayProps) {
                 </g>
               );
             })}
-          </g>
 
-          {/* Top Roll Bank Scale Arc */}
-          <path
-            d="M 114 48 A 74 74 0 0 1 226 48"
-            fill="none"
-            stroke="#e2e8f0"
-            strokeWidth="1.2"
-          />
-          {BANK_TICKS_DEG.map((ang) => {
-            const rad = ((ang - 90) * Math.PI) / 180;
-            const r1 = 74;
-            const r2 = ang === 0 || Math.abs(ang) === 30 ? 82 : 79;
-            return (
-              <line
-                key={ang}
-                x1={170 + Math.cos(rad) * r1}
-                y1={99 + Math.sin(rad) * r1}
-                x2={170 + Math.cos(rad) * r2}
-                y2={99 + Math.sin(rad) * r2}
-                stroke="#f8fafc"
-                strokeWidth="1.4"
-              />
-            );
-          })}
-          {/* Rotating Roll Pointer + Slip Indicator */}
-          <g transform={`translate(170, 99) rotate(${-rollDeg.toFixed(2)})`}>
-            <polygon points="0,-73 -5,-64 5,-64" fill="#facc15" />
-            <rect
-              x={-6 + slipOffset}
-              y="-62"
-              width="12"
-              height="3.5"
-              fill="#facc15"
-              rx="1"
-            />
-          </g>
-
-          {/* Fixed Aircraft Attitude Chevron */}
-          <path
-            d="M 122 99 L 154 99 L 154 106 M 218 99 L 186 99 L 186 106"
-            fill="none"
-            stroke="#facc15"
-            strokeWidth="2.8"
-          />
-          <rect x="167" y="96" width="6" height="6" fill="#facc15" />
-        </g>
-
-        {/* Attitude Bezel Border */}
-        <rect
-          x="64"
-          y="18"
-          width="212"
-          height="162"
-          rx="14"
-          fill="none"
-          stroke="#334155"
-          strokeWidth="2"
-        />
-
-        {/* Left Airspeed Ribbon */}
-        <rect x="6" y="18" width="52" height="162" rx="6" fill="#0f172a" stroke="#1e293b" />
-        <text x="32" y="33" textAnchor="middle" fill="#94a3b8" fontSize="8.5" fontFamily="monospace">
-          GS
-        </text>
-        <rect x="10" y="86" width="44" height="24" rx="3" fill="#020617" stroke="#38bdf8" />
-        <text
-          x="32"
-          y="102"
-          textAnchor="middle"
-          fill="#38bdf8"
-          fontSize="11.5"
-          fontFamily="monospace"
-          fontWeight="700"
-        >
-          {gs.toFixed(1)}
-        </text>
-        <text x="32" y="170" textAnchor="middle" fill="#64748b" fontSize="8" fontFamily="monospace">
-          m/s
-        </text>
-
-        {/* Right Altitude & VSI Ribbon */}
-        <rect x="282" y="18" width="52" height="162" rx="6" fill="#0f172a" stroke="#1e293b" />
-        <text x="308" y="33" textAnchor="middle" fill="#94a3b8" fontSize="8.5" fontFamily="monospace">
-          ALT
-        </text>
-        <rect x="286" y="86" width="44" height="24" rx="3" fill="#020617" stroke="#34d399" />
-        <text
-          x="308"
-          y="102"
-          textAnchor="middle"
-          fill="#34d399"
-          fontSize="11.5"
-          fontFamily="monospace"
-          fontWeight="700"
-        >
-          {alt.toFixed(1)}
-        </text>
-        {/* Vertical Speed Bar */}
-        <line x1="292" y1="128" x2="324" y2="128" stroke="#334155" strokeWidth="1" />
-        <rect
-          x="304"
-          y={vsi >= 0 ? Math.max(114, 128 - vsi * 12) : 128}
-          width="8"
-          height={Math.min(26, Math.abs(vsi) * 12)}
-          fill={vsi >= 0 ? "#34d399" : "#f59e0b"}
-          rx="1"
-        />
-        <text x="308" y="170" textAnchor="middle" fill="#94a3b8" fontSize="8" fontFamily="monospace">
-          {vsi >= 0 ? "+" : ""}
-          {vsi.toFixed(1)}
-        </text>
-
-        {/* Bottom Horizontal Situation Indicator (HSI) Compass Rose */}
-        <g transform="translate(170, 236)">
-          <circle cx="0" cy="0" r="44" fill="#0f172a" stroke="#334155" strokeWidth="1.8" />
-          <g transform={`rotate(${-headingDeg.toFixed(1)})`}>
-            {[0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330].map((deg) => {
-              const rad = ((deg - 90) * Math.PI) / 180;
-              const isCard = deg % 90 === 0;
-              const r1 = isCard ? 33 : 37;
-              const r2 = 43;
-              const label =
-                deg === 0 ? "N" : deg === 90 ? "E" : deg === 180 ? "S" : deg === 270 ? "W" : null;
+            {/* Green Pitch Limit Double-Bars (=) at ±15° */}
+            {[-15, 15].map((lim) => {
+              const y = -lim * PITCH_PX_PER_DEG;
               return (
-                <g key={deg}>
-                  <line
-                    x1={Math.cos(rad) * r1}
-                    y1={Math.sin(rad) * r1}
-                    x2={Math.cos(rad) * r2}
-                    y2={Math.sin(rad) * r2}
-                    stroke={deg === 0 ? "#facc15" : "#94a3b8"}
-                    strokeWidth={isCard ? 1.8 : 1}
-                  />
-                  {label && (
-                    <text
-                      x={Math.cos(rad) * 25}
-                      y={Math.sin(rad) * 25 + 3}
-                      textAnchor="middle"
-                      fill={deg === 0 ? "#facc15" : "#e2e8f0"}
-                      fontSize="9"
-                      fontFamily="monospace"
-                      fontWeight="700"
-                    >
-                      {label}
-                    </text>
-                  )}
+                <g key={lim} stroke="#4ade80" strokeWidth="1.4">
+                  <line x1="-22" y1={y - 2} x2="-12" y2={y - 2} />
+                  <line x1="-22" y1={y + 2} x2="-12" y2={y + 2} />
+                  <line x1="12" y1={y - 2} x2="22" y2={y - 2} />
+                  <line x1="12" y1={y + 2} x2="22" y2={y + 2} />
                 </g>
               );
             })}
           </g>
-          {/* Fixed Lubber Line & Aircraft Icon */}
-          <polygon points="0,-46 -4,-39 4,-39" fill="#38bdf8" />
-          <path d="M 0 -10 L 0 10 M -8 0 L 8 0 M -4 7 L 4 7" stroke="#facc15" strokeWidth="1.8" />
+
+          {/* Green Flight Director (FD) Crossbars */}
+          <g>
+            <line
+              x1={200 + fdX}
+              y1={82}
+              x2={200 + fdX}
+              y2={174}
+              stroke="#000000"
+              strokeWidth="4.2"
+            />
+            <line
+              x1={200 + fdX}
+              y1={82}
+              x2={200 + fdX}
+              y2={174}
+              stroke="#4ade80"
+              strokeWidth="2.2"
+            />
+            <line
+              x1={144}
+              y1={128 + fdY}
+              x2={256}
+              y2={128 + fdY}
+              stroke="#000000"
+              strokeWidth="4.2"
+            />
+            <line
+              x1={144}
+              y1={128 + fdY}
+              x2={256}
+              y2={128 + fdY}
+              stroke="#4ade80"
+              strokeWidth="2.2"
+            />
+          </g>
+
+          {/* Airbus Fixed Yellow/Black L-Shaped Aircraft Reference Symbol */}
+          <path
+            d="M 118 125 L 154 125 L 154 140 L 147 140 L 147 131 L 118 131 Z"
+            fill="#000000"
+            stroke="#fde047"
+            strokeWidth="1.8"
+          />
+          <path
+            d="M 282 125 L 246 125 L 246 140 L 253 140 L 253 131 L 282 131 Z"
+            fill="#000000"
+            stroke="#fde047"
+            strokeWidth="1.8"
+          />
+          <rect
+            x="196"
+            y="124"
+            width="8"
+            height="8"
+            fill="#000000"
+            stroke="#fde047"
+            strokeWidth="1.8"
+          />
+          <circle cx="200" cy="128" r="1.4" fill="#fde047" />
         </g>
 
-        {/* HSI Digital Heading Box */}
-        <rect x="234" y="218" width="84" height="36" rx="5" fill="#0f172a" stroke="#1e293b" />
-        <text x="276" y="232" textAnchor="middle" fill="#94a3b8" fontSize="8" fontFamily="monospace">
-          HDG MAG
-        </text>
+        {/* Top Bank-Angle Arc & Hollow Rectangular Ticks (outside clip) */}
+        <path
+          d="M 122 83 A 90 90 0 0 1 278 83"
+          fill="none"
+          stroke="#e2e8f0"
+          strokeWidth="1.3"
+        />
+        {/* Fixed 0° Top Yellow Hollow Inverted Triangle */}
+        <polygon
+          points="200,37 194,26 206,26"
+          fill="none"
+          stroke="#fde047"
+          strokeWidth="1.6"
+        />
+        {/* Hollow White Rectangular Bank Ticks at ±10°, ±20°, ±30° */}
+        {BANK_RECT_TICKS_DEG.map((ang) => {
+          const rad = ((ang - 90) * Math.PI) / 180;
+          const x = 200 + Math.cos(rad) * 94;
+          const y = 128 + Math.sin(rad) * 94;
+          return (
+            <rect
+              key={ang}
+              x={x - 2.2}
+              y={y - 5.5}
+              width="4.4"
+              height="10"
+              fill="none"
+              stroke="#f8fafc"
+              strokeWidth="1.2"
+              transform={`rotate(${ang}, ${x.toFixed(1)}, ${y.toFixed(1)})`}
+            />
+          );
+        })}
+        {/* Rotating Yellow Hollow Roll Triangle + Slip/Skid Bar */}
+        <g transform={`translate(200, 128) rotate(${-rollDeg.toFixed(2)})`}>
+          <polygon
+            points="0,-88 -7,-76 7,-76"
+            fill="none"
+            stroke="#fde047"
+            strokeWidth="1.7"
+          />
+          <polygon
+            points={`${-8 + slipPx},-73 ${8 + slipPx},-73 ${10 + slipPx},-67 ${-10 + slipPx},-67`}
+            fill="none"
+            stroke="#fde047"
+            strokeWidth="1.6"
+          />
+        </g>
+
+        {/* ===================== RIGHT ALTITUDE TAPE ===================== */}
+        <rect x="306" y="24" width="38" height="204" fill="#475569" fillOpacity="0.68" />
+        <line x1="306" y1="24" x2="352" y2="24" stroke="#e2e8f0" strokeWidth="1.5" />
+        <line x1="306" y1="228" x2="352" y2="228" stroke="#e2e8f0" strokeWidth="1.5" />
+        <line x1="344" y1="24" x2="344" y2="228" stroke="#e2e8f0" strokeWidth="1.5" />
+
+        <g clipPath="url(#airbus-alt-clip)">
+          {altTicks.map((val) => {
+            const y = 128 - (val - alt) * ALT_PX_PER_UNIT;
+            const isWhole = Math.abs(val - Math.round(val)) < 1e-3;
+            return (
+              <g key={val}>
+                <line
+                  x1={isWhole ? 336 : 339}
+                  y1={y}
+                  x2={344}
+                  y2={y}
+                  stroke="#f8fafc"
+                  strokeWidth={isWhole ? 1.6 : 1.1}
+                />
+                {isWhole && (
+                  <text
+                    x="333"
+                    y={y + 4}
+                    textAnchor="end"
+                    fill="#f8fafc"
+                    fontSize="11.5"
+                    fontFamily="monospace"
+                    fontWeight="600"
+                  >
+                    &gt;{val.toFixed(0)}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+        </g>
+
+        {/* Yellow Altitude Index Bar + Airbus Cyan/Yellow Digital Readout Box */}
+        <line x1="286" y1="128" x2="306" y2="128" stroke="#fde047" strokeWidth="2.4" />
+        {/* Main whole-meter box (cyan border) */}
+        <polygon
+          points="303,128 308,123 308,108 340,108 340,148 308,148 308,133"
+          fill="#000000"
+          stroke="#38bdf8"
+          strokeWidth="1.5"
+        />
         <text
-          x="276"
-          y="248"
+          x="325"
+          y="133"
           textAnchor="middle"
-          fill="#facc15"
-          fontSize="12"
+          fill="#6ee7b7"
+          fontSize="15.5"
           fontFamily="monospace"
           fontWeight="700"
         >
-          {String(Math.round(headingDeg)).padStart(3, "0")}°
+          {String(altWhole).padStart(2, "0")}.
+        </text>
+        {/* Rolling fractional drum box (yellow border) */}
+        <rect
+          x="340"
+          y="112"
+          width="24"
+          height="32"
+          fill="#000000"
+          stroke="#fde047"
+          strokeWidth="1.5"
+        />
+        <text
+          x="352"
+          y="121"
+          textAnchor="middle"
+          fill="rgba(110,231,183,0.45)"
+          fontSize="8.5"
+          fontFamily="monospace"
+        >
+          {String(altFracAbove).padStart(2, "0")}
+        </text>
+        <text
+          x="352"
+          y="131.5"
+          textAnchor="middle"
+          fill="#6ee7b7"
+          fontSize="10.5"
+          fontFamily="monospace"
+          fontWeight="700"
+        >
+          {String(altFrac).padStart(2, "0")}
+        </text>
+        <text
+          x="352"
+          y="141.5"
+          textAnchor="middle"
+          fill="rgba(110,231,183,0.45)"
+          fontSize="8.5"
+          fontFamily="monospace"
+        >
+          {String(altFracBelow).padStart(2, "0")}
         </text>
 
-        {/* Left HSI Rangefinder Box */}
-        <rect x="22" y="218" width="84" height="36" rx="5" fill="#0f172a" stroke="#1e293b" />
-        <text x="64" y="232" textAnchor="middle" fill="#94a3b8" fontSize="8" fontFamily="monospace">
-          RF AGL
-        </text>
+        {/* Bottom-Right AGL / STD Boxed Badge */}
+        <rect
+          x="306"
+          y="236"
+          width="52"
+          height="20"
+          fill="#000000"
+          stroke="#fde047"
+          strokeWidth="1.5"
+        />
         <text
-          x="64"
-          y="248"
+          x="332"
+          y="250"
           textAnchor="middle"
           fill="#38bdf8"
-          fontSize="12"
+          fontSize="10.5"
           fontFamily="monospace"
           fontWeight="700"
         >
-          {(telemetry?.rangefinder.distance_m ?? 0).toFixed(2)}m
+          AGL {agl.toFixed(1)}
         </text>
+
+        {/* ===================== FAR-RIGHT VSI TAPERED BAR ===================== */}
+        <polygon
+          points="370,32 384,22 394,22 394,234 384,234 370,224"
+          fill="#475569"
+          fillOpacity="0.62"
+        />
+        {[
+          { label: "3", y: 42 },
+          { label: "2", y: 70 },
+          { label: "1", y: 98 },
+          { label: "1", y: 158 },
+          { label: "2", y: 186 },
+          { label: "3", y: 214 },
+        ].map((tick) => (
+          <g key={`${tick.label}-${tick.y}`}>
+            <line x1="383" y1={tick.y} x2="390" y2={tick.y} stroke="#f8fafc" strokeWidth="1.5" />
+            <text
+              x="380"
+              y={tick.y + 3.5}
+              textAnchor="end"
+              fill="#f8fafc"
+              fontSize="9.5"
+              fontFamily="monospace"
+              fontWeight="700"
+            >
+              {tick.label}
+            </text>
+          </g>
+        ))}
+        {/* VSI Zero Bar & Dynamic Green Deflection Needle */}
+        <line x1="368" y1="128" x2="386" y2="128" stroke="#fde047" strokeWidth="2.2" />
+        <line
+          x1="394"
+          y1="128"
+          x2="374"
+          y2={vsiNeedleY.toFixed(1)}
+          stroke="#4ade80"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+        />
       </svg>
     </section>
   );

@@ -270,22 +270,22 @@ export default function CockpitPage() {
   ];
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-cockpit-bg p-2.5 gap-2.5">
+    <div className="flex h-screen w-screen flex-col gap-2.5 overflow-hidden bg-black p-2.5 text-emerald-300">
       {/* Compact Zero-Scroll Top Avionics Navigation Bar */}
-      <header className="flex h-12 shrink-0 items-center justify-between gap-3 rounded-xl border border-cockpit-border bg-cockpit-panel px-3">
+      <header className="flex h-12 shrink-0 items-center justify-between gap-3 rounded-xl border border-emerald-300/25 bg-cockpit-panel px-3">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-400/20 font-mono text-xs font-extrabold text-amber-300 ring-1 ring-amber-400/40">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-emerald-300/50 bg-black font-mono text-xs font-extrabold text-emerald-300 shadow-[0_0_10px_rgba(110,231,183,0.2)]">
             CG
           </div>
           <div className="leading-tight">
-            <h1 className="text-xs font-bold tracking-tight text-white">CitrusGuard-Sim</h1>
-            <p className="font-mono text-[9px] text-slate-400">
+            <h1 className="text-xs font-bold tracking-wider text-emerald-300">CITRUSGUARD-SIM</h1>
+            <p className="font-mono text-[9px] text-emerald-300/55">
               {config ? `${config.mission_name} • P${config.phase}` : "Connecting..."}
             </p>
           </div>
 
           {/* Dedicated Multi-Screen Switcher */}
-          <nav className="ml-2 flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-950 p-0.5">
+          <nav className="ml-2 flex items-center gap-1 rounded-lg border border-emerald-300/20 bg-black p-0.5">
             {navTabs.map((tab) => (
               <button
                 key={tab.id}
@@ -297,13 +297,15 @@ export default function CockpitPage() {
                 }}
                 className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
                   screen === tab.id
-                    ? "bg-sky-500 text-slate-950 shadow-sm"
-                    : "text-slate-300 hover:bg-slate-800 disabled:opacity-35"
+                    ? "bg-emerald-300 text-black shadow-[0_0_12px_rgba(110,231,183,0.3)]"
+                    : "text-emerald-300/75 hover:bg-emerald-300/15 hover:text-emerald-300 disabled:opacity-30"
                 }`}
               >
                 <span
                   className={`rounded px-1 font-mono text-[9px] ${
-                    screen === tab.id ? "bg-slate-950/20 text-slate-950" : "bg-slate-800 text-slate-400"
+                    screen === tab.id
+                      ? "bg-black/20 text-black"
+                      : "border border-emerald-300/20 bg-black text-emerald-300/60"
                   }`}
                 >
                   {tab.keyHint}
@@ -318,7 +320,7 @@ export default function CockpitPage() {
         <div className="hidden items-center gap-2.5 xl:flex">
           <div className="flex min-w-[235px] flex-col gap-0.5">
             <div className="flex items-center justify-between font-mono text-[10px]">
-              <span className="text-slate-400">
+              <span className="text-emerald-300/80">
                 BAT {batPct.toFixed(0)}% • {batVolt.toFixed(1)}V • {batCurr.toFixed(1)}A
               </span>
               <span
@@ -327,20 +329,20 @@ export default function CockpitPage() {
                     ? "font-bold text-red-400"
                     : battery?.low_warning
                       ? "font-bold text-amber-300"
-                      : "text-emerald-300"
+                      : "font-bold text-emerald-300"
                 }
               >
                 {batRem.toFixed(1)}s
               </span>
             </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div className="h-1.5 w-full overflow-hidden rounded-full border border-emerald-300/20 bg-black">
               <div
                 className={`h-full transition-all ${
                   battery?.critical
                     ? "bg-red-500"
                     : battery?.low_warning
                       ? "bg-amber-400"
-                      : "bg-emerald-400"
+                      : "bg-emerald-300"
                 }`}
                 style={{ width: `${Math.max(0, Math.min(100, batPct))}%` }}
               />
@@ -357,8 +359,8 @@ export default function CockpitPage() {
               }
               className={`rounded-md px-2.5 py-1 font-mono text-[10px] font-extrabold uppercase tracking-wide transition disabled:opacity-35 ${
                 motorsArmed
-                  ? "bg-amber-500/20 text-amber-300 ring-1 ring-amber-400 hover:bg-amber-500/30"
-                  : "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+                  ? "border border-amber-400/70 bg-black text-amber-300 hover:bg-amber-400/15"
+                  : "bg-emerald-300 text-black hover:bg-emerald-200"
               }`}
             >
               {motorsArmed ? "DISARM" : "ARM MOTORS"}
@@ -371,33 +373,39 @@ export default function CockpitPage() {
           <span
             className={`rounded px-2 py-0.5 font-bold ${
               activeTelemetry?.safety.estop_active
-                ? "bg-red-500/25 text-red-300 ring-1 ring-red-500"
-                : "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/40"
+                ? "border border-red-500 bg-red-500/20 text-red-300"
+                : "border border-emerald-300/40 bg-emerald-300/10 text-emerald-300"
             }`}
           >
-            {activeTelemetry?.mode ?? "IDLE"}
+            {activeTelemetry?.mode ?? "DISARMED"}
           </span>
 
           {!isReplayOnly && (
             <>
               <span
-                className={`rounded px-1.5 py-0.5 ${
-                  teleop.wsConnected ? "bg-emerald-500/20 text-emerald-300" : "bg-slate-800 text-slate-500"
+                className={`rounded border px-1.5 py-0.5 ${
+                  teleop.wsConnected
+                    ? "border-emerald-300/40 bg-emerald-300/10 text-emerald-300"
+                    : "border-emerald-300/15 bg-black text-emerald-300/35"
                 }`}
                 title="Low-latency WebSocket teleop RTT"
               >
                 CMD {teleop.wsConnected ? (teleop.latencyMs ? `${teleop.latencyMs}ms` : "WS") : "OFF"}
               </span>
               <span
-                className={`rounded px-1.5 py-0.5 ${
-                  telemWsConnected ? "bg-sky-500/20 text-sky-300" : "bg-slate-800 text-slate-500"
+                className={`rounded border px-1.5 py-0.5 ${
+                  telemWsConnected
+                    ? "border-emerald-300/40 bg-emerald-300/10 text-emerald-300"
+                    : "border-emerald-300/15 bg-black text-emerald-300/35"
                 }`}
               >
                 TEL
               </span>
               <span
-                className={`rounded px-1.5 py-0.5 ${
-                  camWsConnected ? "bg-sky-500/20 text-sky-300" : "bg-slate-800 text-slate-500"
+                className={`rounded border px-1.5 py-0.5 ${
+                  camWsConnected
+                    ? "border-emerald-300/40 bg-emerald-300/10 text-emerald-300"
+                    : "border-emerald-300/15 bg-black text-emerald-300/35"
                 }`}
               >
                 CAM
@@ -407,7 +415,7 @@ export default function CockpitPage() {
 
           <Link
             href="/training"
-            className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] text-slate-300 hover:border-sky-500 hover:text-sky-200"
+            className="rounded border border-emerald-300/25 bg-black px-2 py-1 text-[10px] text-emerald-300/80 hover:border-emerald-300 hover:text-emerald-300"
           >
             Training →
           </Link>

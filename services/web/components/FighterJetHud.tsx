@@ -1,5 +1,6 @@
 "use client";
 
+import { ArUcoCameraView } from "@/components/ArUcoCameraView";
 import { FULL_CIRCLE_DEG, HUD_CONSTANTS, RAD_TO_DEG } from "@/lib/constants";
 import type { CameraBundle, TelemetryFrame } from "@/lib/contracts";
 
@@ -62,8 +63,8 @@ export function FighterJetHud({
   const batA = battery?.current_a ?? 0.0;
   const batRem = battery?.remaining_s ?? 60.0;
 
-  const hudColor = estopActive ? "#f87171" : "#34d399";
-  const hudDim = estopActive ? "rgba(248,113,113,0.45)" : "rgba(52,211,153,0.42)";
+  const hudColor = estopActive ? "#f87171" : "#6ee7b7";
+  const hudDim = estopActive ? "rgba(248,113,113,0.45)" : "rgba(110,231,183,0.42)";
 
   // Compass ticks every 15 degrees around current heading
   const baseHeadingTick = Math.floor(headingDeg / 15) * 15;
@@ -87,7 +88,7 @@ export function FighterJetHud({
   const fpmDy = Math.max(-55, Math.min(55, -vz * 18));
 
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-xl border border-emerald-500/30 bg-black select-none">
+    <div className="relative h-full w-full overflow-hidden rounded-xl border border-emerald-300/30 bg-black select-none">
       {/* Live Front FPV Camera Backdrop */}
       {cameras ? (
         <img
@@ -451,20 +452,20 @@ export function FighterJetHud({
         [WASD] Move • [SPACE / R] Climb • [SHIFT / F] Descend • [Q / E] Yaw • [ESC] E-STOP
       </div>
 
-      {/* Bottom-Right Downward ArUco Camera Picture-in-Picture */}
+      {/* Bottom-Right Downward ArUco Camera Picture-in-Picture (Vector Overlay) */}
       <div className="absolute bottom-3 right-3 flex flex-col items-end gap-1.5">
         <button
           type="button"
           onClick={onTogglePip}
-          className="rounded bg-slate-950/85 px-2 py-0.5 font-mono text-[10px] text-amber-300 ring-1 ring-amber-400/50 hover:bg-slate-900"
+          className="rounded border border-emerald-300/40 bg-black/85 px-2 py-0.5 font-mono text-[10px] text-emerald-300 hover:bg-emerald-300/15"
         >
           {showDownwardPip ? "Hide Down Cam" : "Show ArUco Cam"} ({detectedIds.size}/
           {expectedMarkerIds.length})
         </button>
 
         {showDownwardPip && (
-          <div className="w-48 overflow-hidden rounded-lg border border-amber-400/50 bg-black shadow-xl">
-            <div className="flex items-center justify-between bg-slate-950/90 px-2 py-0.5 font-mono text-[9px] text-amber-300">
+          <div className="flex h-40 w-52 flex-col overflow-hidden rounded-lg border border-emerald-300/40 bg-black shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between border-b border-emerald-300/20 bg-cockpit-panel px-2 py-0.5 font-mono text-[9px] text-emerald-300">
               <span>DOWNWARD ARUCO</span>
               <div className="flex gap-1">
                 {expectedMarkerIds.map((id) => (
@@ -472,8 +473,8 @@ export function FighterJetHud({
                     key={id}
                     className={`rounded px-1 ${
                       detectedIds.has(id)
-                        ? "bg-emerald-500/30 text-emerald-300"
-                        : "bg-slate-800 text-slate-500"
+                        ? "bg-emerald-300/25 text-emerald-300"
+                        : "bg-black text-emerald-300/30"
                     }`}
                   >
                     {id}
@@ -481,17 +482,14 @@ export function FighterJetHud({
                 ))}
               </div>
             </div>
-            {cameras ? (
-              <img
-                src={`data:image/jpeg;base64,${cameras.downward.jpeg_b64}`}
-                alt="Downward ArUco Camera PiP"
-                className="aspect-[4/3] w-full object-cover"
+            <div className="min-h-0 flex-1">
+              <ArUcoCameraView
+                frame={cameras?.downward ?? null}
+                markers={cameras?.aruco_markers ?? []}
+                expectedMarkerIds={expectedMarkerIds}
+                compact
               />
-            ) : (
-              <div className="flex aspect-[4/3] items-center justify-center text-[10px] text-slate-500">
-                Waiting...
-              </div>
-            )}
+            </div>
           </div>
         )}
       </div>
