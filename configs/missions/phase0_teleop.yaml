@@ -1,0 +1,9 @@
+# Phase 0 mission preset: manual teleoperation over the 4-ArUco landing pad.
+
+mission:
+  name: "phase0_teleop"
+  phase: 0
+  default_seed: 42
+  auto_record: false
+  enable_orchard: false
+  enable_sensor_noise: false

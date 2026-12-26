@@ -1,0 +1,26 @@
+# Landing pad geometry and mini-orchard bounds (trees & lemons enabled in Phase 2+).
+
+ground:
+  half_extent_m: 18.0
+  checker_repeat: 18
+
+landing_pad:
+  size_m: 1.20
+  thickness_m: 0.015
+  center_m: [0.0, 0.0, 0.0075]
+  texture_size_px: 1024
+  marker_offset_ratio: 0.30
+  marker_size_ratio: 0.22
+  border_ratio: 0.03
+  crosshair_half_ratio: 0.08
+  crosshair_thickness_ratio: 0.012
+  landing_tolerance_radius_m: 0.25
+
+orchard:
+  enabled: false
+  min_trees: 4
+  max_trees: 6
+  min_lemons_per_tree: 3
+  max_lemons_per_tree: 5
+  pad_exclusion_radius_m: 2.6
+  lemon_radius_m: 0.045

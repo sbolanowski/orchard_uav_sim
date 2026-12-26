@@ -1,0 +1,50 @@
+# Core simulation timing, drone physical parameters, teleop limits, and safety bounds.
+# All physical quantities use strict SI units unless suffixed otherwise.
+
+schema_version: "1.0.0"
+
+timing:
+  physics_dt_s: 0.005
+  telemetry_rate_hz: 20.0
+  camera_rate_hz: 10.0
+  autonomy_budget_s: 60.0
+  teleop_deadman_timeout_s: 0.6
+
+drone:
+  mass_kg: 1.25
+  arm_length_m: 0.22
+  body_half_size_m: [0.10, 0.10, 0.04]
+  rotor_radius_m: 0.09
+  rotor_height_m: 0.012
+  spawn_position_m: [0.0, 0.0, 0.12]
+  gravity_mps2: 9.81
+  velocity_kp_xy: 6.5
+  velocity_kp_z: 14.0
+  attitude_kp_rp: 5.0
+  attitude_kd_rp: 1.2
+  yaw_rate_kp: 2.5
+  max_tilt_rad: 0.35
+  linear_damping: 0.35
+  angular_damping: 0.15
+
+teleop:
+  max_linear_vel_xy_mps: 2.5
+  max_linear_vel_z_mps: 1.5
+  max_yaw_rate_radps: 1.5
+  default_speed_scale: 0.6
+  min_speed_scale: 0.1
+  max_speed_scale: 1.0
+
+geofence:
+  min_x_m: -8.0
+  max_x_m: 8.0
+  min_y_m: -8.0
+  max_y_m: 8.0
+  min_z_m: 0.05
+  max_z_m: 6.0
+  soft_margin_m: 0.35
+
+transport:
+  ws_client_queue_size: 2
+  jpeg_quality: 75
+  max_replay_points_per_request: 10000

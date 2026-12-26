@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node / Next.js
+services/web/node_modules/
+services/web/.next/
+services/web/out/
+services/web/*.tsbuildinfo
+
+# Environment & OS
+.env
+.DS_Store
+*.log
+
+# Generated runtime artifacts (keep sample replay & directory marker)
+artifacts/generated/
+artifacts/episodes/*
+!artifacts/episodes/.gitkeep
+!artifacts/episodes/sample_phase0_demo/
+!artifacts/episodes/sample_phase0_demo/**
