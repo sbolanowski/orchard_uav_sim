@@ -1,0 +1,279 @@
+/**
+ * Strict TypeScript contracts mirroring `services/api/schemas.py`.
+ * Every field name and unit matches the backend Pydantic v2 specification.
+ */
+
+export interface HealthResponse {
+  status: string;
+  service: string;
+  sim_mode: "live" | "replay" | string;
+  sim_core_reachable: boolean;
+  mission_name: string;
+  config_hash: string;
+}
+
+export interface PublicConfig {
+  schema_version: string;
+  config_hash: string;
+  mission_name: string;
+  phase: number;
+  default_seed: number;
+  sim_mode: "live" | "replay" | string;
+  timing: {
+    physics_dt_s: number;
+    telemetry_rate_hz: number;
+    camera_rate_hz: number;
+    autonomy_budget_s: number;
+    teleop_deadman_timeout_s: number;
+  };
+  teleop: {
+    max_linear_vel_xy_mps: number;
+    max_linear_vel_z_mps: number;
+    max_yaw_rate_radps: number;
+    default_speed_scale: number;
+    min_speed_scale: number;
+    max_speed_scale: number;
+  };
+  geofence: {
+    min_x_m: number;
+    max_x_m: number;
+    min_y_m: number;
+    max_y_m: number;
+    min_z_m: number;
+    max_z_m: number;
+  };
+  landing_pad: {
+    size_m: number;
+    thickness_m: number;
+    center_m: [number, number, number];
+    landing_tolerance_radius_m: number;
+    aruco_marker_ids: number[];
+    marker_offset_ratio: number;
+    marker_size_ratio: number;
+  };
+  cameras: {
+    front: { width_px: number; height_px: number; fovy_deg: number };
+    downward: { width_px: number; height_px: number; fovy_deg: number };
+  };
+}
+
+export interface Pose3D {
+  x: number;
+  y: number;
+  z: number;
+  roll: number;
+  pitch: number;
+  yaw: number;
+}
+
+export interface Velocity3D {
+  vx: number;
+  vy: number;
+  vz: number;
+  wx: number;
+  wy: number;
+  wz: number;
+}
+
+export interface ImuData {
+  ax: number;
+  ay: number;
+  az: number;
+  gx: number;
+  gy: number;
+  gz: number;
+}
+
+export interface RangefinderData {
+  distance_m: number;
+  valid: boolean;
+}
+
+export interface TeleopCommandPayload {
+  vx_mps: number;
+  vy_mps: number;
+  vz_mps: number;
+  yaw_rate_radps: number;
+}
+
+export interface SafetyFlags {
+  estop_active: boolean;
+  geofence_clamped: boolean;
+  deadman_expired: boolean;
+  budget_exhausted: boolean;
+}
+
+export interface ArUcoMarkerSummary {
+  marker_id: number;
+  center_px: [number, number];
+  corner_count: number;
+}
+
+export interface TelemetryFrame {
+  run_id: string;
+  seq: number;
+  sim_time_s: number;
+  wall_time_ms: number;
+  budget_remaining_s: number;
+  mode: string;
+  recording: boolean;
+  pose: Pose3D;
+  velocity: Velocity3D;
+  imu: ImuData;
+  rangefinder: RangefinderData;
+  teleop_applied: TeleopCommandPayload;
+  safety: SafetyFlags;
+  aruco_markers: ArUcoMarkerSummary[];
+}
+
+export interface CameraFramePayload {
+  camera_id: string;
+  width_px: number;
+  height_px: number;
+  jpeg_b64: string;
+}
+
+export interface CameraBundle {
+  run_id: string;
+  seq: number;
+  sim_time_s: number;
+  front: CameraFramePayload;
+  downward: CameraFramePayload;
+  aruco_markers: ArUcoMarkerSummary[];
+}
+
+export interface EpisodeSummary {
+  run_id: string;
+  schema_version: string;
+  mission_name: string;
+  seed: number;
+  config_hash: string;
+  created_at_utc: string;
+  duration_s: number;
+  sample_count: number;
+  event_count: number;
+  max_altitude_m: number;
+  estop_triggered: boolean;
+  aruco_frames_with_lock: number;
+}
+
+export interface AuditEvent {
+  sim_time_s: number;
+  wall_time_ms: number;
+  event_type: string;
+  message: string;
+  payload: Record<string, string | number | boolean>;
+}
+
+export interface ReplayRow {
+  seq: number;
+  sim_time_s: number;
+  wall_time_ms: number;
+  budget_remaining_s: number;
+  mode: string;
+  x: number;
+  y: number;
+  z: number;
+  roll: number;
+  pitch: number;
+  yaw: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  wx: number;
+  wy: number;
+  wz: number;
+  imu_ax: number;
+  imu_ay: number;
+  imu_az: number;
+  imu_gx: number;
+  imu_gy: number;
+  imu_gz: number;
+  rangefinder_m: number;
+  rangefinder_valid: boolean;
+  cmd_vx: number;
+  cmd_vy: number;
+  cmd_vz: number;
+  cmd_yaw_rate: number;
+  estop_active: boolean;
+  geofence_clamped: boolean;
+  aruco_count: number;
+  aruco_ids_json: string;
+}
+
+export interface EpisodeDetail {
+  summary: EpisodeSummary;
+  telemetry: ReplayRow[];
+  events: AuditEvent[];
+}
+
+/** Convert a flat Parquet replay row into the unified `TelemetryFrame` contract. */
+export function replayRowToTelemetryFrame(
+  runId: string,
+  row: ReplayRow
+): TelemetryFrame {
+  let markerIds: number[] = [];
+  try {
+    const parsed: unknown = JSON.parse(row.aruco_ids_json || "[]");
+    if (Array.isArray(parsed)) {
+      markerIds = parsed.filter((v): v is number => typeof v === "number");
+    }
+  } catch {
+    markerIds = [];
+  }
+
+  return {
+    run_id: runId,
+    seq: row.seq,
+    sim_time_s: row.sim_time_s,
+    wall_time_ms: row.wall_time_ms,
+    budget_remaining_s: row.budget_remaining_s,
+    mode: row.mode,
+    recording: false,
+    pose: {
+      x: row.x,
+      y: row.y,
+      z: row.z,
+      roll: row.roll,
+      pitch: row.pitch,
+      yaw: row.yaw,
+    },
+    velocity: {
+      vx: row.vx,
+      vy: row.vy,
+      vz: row.vz,
+      wx: row.wx,
+      wy: row.wy,
+      wz: row.wz,
+    },
+    imu: {
+      ax: row.imu_ax,
+      ay: row.imu_ay,
+      az: row.imu_az,
+      gx: row.imu_gx,
+      gy: row.imu_gy,
+      gz: row.imu_gz,
+    },
+    rangefinder: {
+      distance_m: row.rangefinder_m,
+      valid: row.rangefinder_valid,
+    },
+    teleop_applied: {
+      vx_mps: row.cmd_vx,
+      vy_mps: row.cmd_vy,
+      vz_mps: row.cmd_vz,
+      yaw_rate_radps: row.cmd_yaw_rate,
+    },
+    safety: {
+      estop_active: row.estop_active,
+      geofence_clamped: row.geofence_clamped,
+      deadman_expired: false,
+      budget_exhausted: row.budget_remaining_s <= 0,
+    },
+    aruco_markers: markerIds.map((id) => ({
+      marker_id: id,
+      center_px: [0, 0] as [number, number],
+      corner_count: 4,
+    })),
+  };
+}
