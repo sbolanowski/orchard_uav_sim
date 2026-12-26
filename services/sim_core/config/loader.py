@@ -369,6 +369,12 @@ def _parse_world_config(raw: dict[str, Any]) -> WorldConfig:
                 _require_field(orchard_raw, "pad_exclusion_radius_m", "world.orchard")
             ),
             lemon_radius_m=float(_require_field(orchard_raw, "lemon_radius_m", "world.orchard")),
+            tree_collider_radius_ratio=float(
+                _require_field(orchard_raw, "tree_collider_radius_ratio", "world.orchard")
+            ),
+            tree_collider_height_ratio=float(
+                _require_field(orchard_raw, "tree_collider_height_ratio", "world.orchard")
+            ),
         ),
         phase0_trees=parsed_trees,
     )

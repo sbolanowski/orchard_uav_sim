@@ -59,15 +59,24 @@ def _rotor_geom_xml(
     )
 
 
-def _citrus_tree_body_xml(tree: TreePlacementConfig, lemon_radius_m: float) -> str:
-    """Build a realistic multi-layered procedural citrus tree MJCF body.
+def _citrus_tree_body_xml(
+    tree: TreePlacementConfig,
+    lemon_radius_m: float,
+    collider_radius_ratio: float,
+    collider_height_ratio: float,
+) -> str:
+    """Build a realistic multi-layered procedural citrus tree MJCF body with cylinder collider.
 
-    Includes an earthy soil mulch base, tapered bark trunk, three primary limbs,
+    Includes an invisible full-height, full-width cylindrical collider preventing UAV
+    penetration, an earthy soil mulch base, tapered bark trunk, three primary limbs,
     eight overlapping multi-tone foliage crown clusters, and bright yellow lemons.
 
     Args:
         tree: Configured position, trunk, canopy, and lemon parameters.
         lemon_radius_m: Radius of each spherical lemon in meters.
+        collider_radius_ratio: Multiplier of `canopy_radius_m` for the cylindrical collider radius.
+        collider_height_ratio: Multiplier of `canopy_radius_m` added above `trunk_height_m`
+            for total tree collider height.
 
     Returns:
         Formatted MJCF `<body>...</body>` XML fragment.
@@ -79,7 +88,19 @@ def _citrus_tree_body_xml(tree: TreePlacementConfig, lemon_radius_m: float) -> s
     cos_r = math.cos(rot)
     sin_r = math.sin(rot)
 
+    col_radius = cr * collider_radius_ratio
+    col_total_h = th + cr * collider_height_ratio
+    col_half_h = col_total_h * 0.5
+
     lines: list[str] = [f'    <body name="{tree.tree_id}" pos="{tree.x_m:.3f} {tree.y_m:.3f} 0">']
+
+    # Full-width, full-height cylindrical collider preventing drone pass-through
+    lines.append(
+        f'      <geom name="{tree.tree_id}_collider" type="cylinder" '
+        f'pos="0 0 {col_half_h:.3f}" '
+        f'size="{col_radius:.3f} {col_half_h:.3f}" '
+        'rgba="0 0 0 0" friction="0.8 0.05 0.01"/>'
+    )
 
     # Soil mulch mound around tree roots
     soil_r = cr * _SOIL_DISK_RADIUS_RATIO
@@ -90,15 +111,16 @@ def _citrus_tree_body_xml(tree: TreePlacementConfig, lemon_radius_m: float) -> s
         'material="soil_mat" contype="0" conaffinity="0"/>'
     )
 
-    # Root flare & main bark trunk
+    # Root flare & main bark trunk (visual only; collision handled by full tree cylinder)
     lines.append(
         f'      <geom name="{tree.tree_id}_root" type="cylinder" '
-        f'pos="0 0 0.12" size="{tr * 1.45:.3f} 0.12" material="bark_dark_mat"/>'
+        f'pos="0 0 0.12" size="{tr * 1.45:.3f} 0.12" '
+        'material="bark_dark_mat" contype="0" conaffinity="0"/>'
     )
     lines.append(
         f'      <geom name="{tree.tree_id}_trunk" type="capsule" '
         f'fromto="0 0 0.08 {0.04 * cos_r:.3f} {0.04 * sin_r:.3f} {th:.3f}" '
-        f'size="{tr:.3f}" material="bark_mat"/>'
+        f'size="{tr:.3f}" material="bark_mat" contype="0" conaffinity="0"/>'
     )
 
     # Three angled primary limbs entering the foliage crown
@@ -208,7 +230,12 @@ def build_phase0_mjcf_xml(config: AppConfig, pad_texture_path: Path) -> str:
     dx, dy, dz = down_cam.mount_position_m
 
     trees_xml = "\n".join(
-        _citrus_tree_body_xml(tree, world.orchard.lemon_radius_m)
+        _citrus_tree_body_xml(
+            tree=tree,
+            lemon_radius_m=world.orchard.lemon_radius_m,
+            collider_radius_ratio=world.orchard.tree_collider_radius_ratio,
+            collider_height_ratio=world.orchard.tree_collider_height_ratio,
+        )
         for tree in world.phase0_trees
     )
 

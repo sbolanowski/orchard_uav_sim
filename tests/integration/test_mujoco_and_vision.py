@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import pytest
@@ -123,5 +124,43 @@ def test_mujoco_quadrotor_exhibits_real_inertia_and_tilt_coupling(tmp_path: Path
         glided_state = engine.read_drone_state()
         assert glided_state.pose.position.x > release_x + 0.25, "Expected physical momentum glide"
         assert min_brake_pitch_rad < 0.0, "Expected nose-up braking flare when decelerating"
+    finally:
+        engine.close()
+
+
+def test_mujoco_tree_collider_blocks_drone_passage(tmp_path: Path) -> None:
+    """Cylindrical tree collider prevents the UAV from flying through tree canopy or trunk."""
+    config = load_app_config()
+    target_tree = config.world.phase0_trees[0]
+    expected_col_r = target_tree.canopy_radius_m * config.world.orchard.tree_collider_radius_ratio
+    dt = config.simulation.timing.physics_dt_s
+
+    engine = MuJoCoPhysicsEngine(config=config, artifacts_dir=tmp_path)
+    try:
+        # Climb to canopy height (~1.5 m)
+        for _ in range(round(1.6 / dt)):
+            engine.step(TeleopCommand(vz_mps=1.2), estop_active=False)
+
+        # Fly directly toward target_tree center for 3.5 seconds
+        heading = math.atan2(target_tree.y_m, target_tree.x_m)
+        cmd = TeleopCommand(
+            vx_mps=2.5 * math.cos(heading),
+            vy_mps=2.5 * math.sin(heading),
+            vz_mps=0.0,
+        )
+        min_dist = float("inf")
+        for _ in range(round(3.5 / dt)):
+            state = engine.step(cmd, estop_active=False)
+            dist = math.hypot(
+                state.pose.position.x - target_tree.x_m,
+                state.pose.position.y - target_tree.y_m,
+            )
+            min_dist = min(min_dist, dist)
+
+        # Drone center must stay physically outside the tree cylinder boundary
+        assert min_dist >= expected_col_r - 0.05, (
+            f"Drone penetrated tree '{target_tree.tree_id}': min_dist={min_dist:.3f}m < "
+            f"collider_radius={expected_col_r:.3f}m"
+        )
     finally:
         engine.close()

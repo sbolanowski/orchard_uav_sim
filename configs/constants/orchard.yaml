@@ -67,3 +67,5 @@ orchard:
   max_lemons_per_tree: 5
   pad_exclusion_radius_m: 2.6
   lemon_radius_m: 0.055
+  tree_collider_radius_ratio: 0.95
+  tree_collider_height_ratio: 1.28

@@ -389,7 +389,7 @@ class LandingPadConfig:
 
 @dataclass(frozen=True)
 class OrchardSpecConfig:
-    """Mini-orchard procedural bounds (used in Phase 2+)."""
+    """Mini-orchard procedural bounds and tree collision envelope ratios."""
 
     enabled: bool
     min_trees: int
@@ -398,13 +398,17 @@ class OrchardSpecConfig:
     max_lemons_per_tree: int
     pad_exclusion_radius_m: float
     lemon_radius_m: float
+    tree_collider_radius_ratio: float = 0.95
+    tree_collider_height_ratio: float = 1.28
 
     def __post_init__(self) -> None:
-        """Validate orchard cardinalities."""
+        """Validate orchard cardinalities and collider ratios."""
         if self.min_trees < 1 or self.max_trees < self.min_trees:
             raise ConfigurationError("orchard tree counts are invalid.")
         if self.min_lemons_per_tree < 1 or self.max_lemons_per_tree < self.min_lemons_per_tree:
             raise ConfigurationError("orchard lemon counts are invalid.")
+        if self.tree_collider_radius_ratio <= 0.0 or self.tree_collider_height_ratio <= 0.0:
+            raise ConfigurationError("orchard tree collider ratios must be positive.")
 
 
 @dataclass(frozen=True)
