@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 import { DigitalTwinCamPip } from "@/components/cameras/DigitalTwinCamPip";
+import { enuToThreeCoords } from "@/lib/avionics";
 import { TRAIL_MAX_POINTS, VIEWPORT_DEFAULTS } from "@/lib/constants";
 import type {
   CameraBundle,
@@ -27,7 +28,8 @@ interface DroneViewport3DProps {
 
 /** Map World ENU coordinates (x=East, y=North, z=Up) to Three.js Y-Up scene coordinates. */
 function enuToThree(x: number, y: number, z: number): THREE.Vector3 {
-  return new THREE.Vector3(x, z, -y);
+  const [tx, ty, tz] = enuToThreeCoords(x, y, z);
+  return new THREE.Vector3(tx, ty, tz);
 }
 
 /** Organic multi-lobe citrus crown layout matching MuJoCo `world_builder.py`. */
@@ -426,6 +428,39 @@ export function DroneViewport3D({
     );
     scene.add(trailLine);
 
+    // Vertical drop-line + ground footprint ring for instant 3D depth & pad alignment
+    const dropLineGeometry = new THREE.BufferGeometry();
+    dropLineGeometry.setAttribute(
+      "position",
+      new THREE.BufferAttribute(new Float32Array([0, 0.15, 0, 0, 0.02, 0]), 3)
+    );
+    const dropLineMaterial = new THREE.LineDashedMaterial({
+      color: "#6ee7b7",
+      dashSize: 0.12,
+      gapSize: 0.08,
+      transparent: true,
+      opacity: 0.8,
+    });
+    const dropLine = new THREE.Line(dropLineGeometry, dropLineMaterial);
+    dropLine.computeLineDistances();
+    scene.add(dropLine);
+
+    const dropRingGeometry = new THREE.RingGeometry(0.18, 0.23, 32);
+    const dropRingMaterial = new THREE.MeshBasicMaterial({
+      color: "#6ee7b7",
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.78,
+    });
+    const dropRing = new THREE.Mesh(dropRingGeometry, dropRingMaterial);
+    dropRing.rotation.x = -Math.PI / 2;
+    dropRing.position.set(0, 0.022, 0);
+    scene.add(dropRing);
+
+    const padCenterX = config?.landing_pad.center_m[0] ?? 0;
+    const padCenterY = config?.landing_pad.center_m[1] ?? 0;
+    const padTolRadius = config?.landing_pad.landing_tolerance_radius_m ?? 0.55;
+
     const resizeObserver = new ResizeObserver(() => {
       if (!container) return;
       const w = Math.max(1, container.clientWidth);
@@ -451,6 +486,23 @@ export function DroneViewport3D({
             m.rotation.y += VIEWPORT_DEFAULTS.rotorSpinRadPerFrame;
           });
         }
+
+        // Update vertical drop-line & ground footprint ring directly below UAV
+        const dropAttr = dropLineGeometry.getAttribute("position") as THREE.BufferAttribute;
+        const groundY = 0.022;
+        dropAttr.setXYZ(0, pos.x, Math.max(groundY, pos.y - 0.09), pos.z);
+        dropAttr.setXYZ(1, pos.x, groundY, pos.z);
+        dropAttr.needsUpdate = true;
+        dropLine.computeLineDistances();
+
+        dropRing.position.set(pos.x, groundY, pos.z);
+        const overPad =
+          Math.hypot(latest.pose.x - padCenterX, latest.pose.y - padCenterY) <= padTolRadius;
+        const dropColor = overPad ? "#6ee7b7" : "#facc15";
+        dropLineMaterial.color.set(dropColor);
+        dropRingMaterial.color.set(dropColor);
+        const ringScale = 1 + Math.min(0.6, Math.max(0, latest.pose.z - 0.15) * 0.12);
+        dropRing.scale.set(ringScale, ringScale, 1);
 
         if (cameraModeRef.current === "follow") {
           const desired = pos
@@ -490,6 +542,10 @@ export function DroneViewport3D({
       controls.dispose();
       padTex.dispose();
       groundTex.dispose();
+      dropLineGeometry.dispose();
+      dropLineMaterial.dispose();
+      dropRingGeometry.dispose();
+      dropRingMaterial.dispose();
       renderer.dispose();
     };
   }, [config]);
