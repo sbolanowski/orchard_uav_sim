@@ -129,6 +129,14 @@ class LandingQualitySchema(BaseModel):
     sim_time_s: float
 
 
+class PerformanceSchema(BaseModel):
+    """Simulator real-time health diagnostics (RTF, physics Hz, camera FPS)."""
+
+    sim_rtf: float = 0.0
+    physics_hz: float = 0.0
+    camera_fps: float = 0.0
+
+
 class TelemetryFrameSchema(BaseModel):
     """Telemetry WebSocket payload schema."""
 
@@ -147,6 +155,7 @@ class TelemetryFrameSchema(BaseModel):
     safety: SafetySchema
     battery: BatterySchema
     last_landing: LandingQualitySchema | None = None
+    performance: PerformanceSchema = Field(default_factory=PerformanceSchema)
     aruco_markers: list[ArUcoMarkerSchema]
 
 

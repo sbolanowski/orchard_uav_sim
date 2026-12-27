@@ -177,6 +177,11 @@ export function TopAvionicsBar({
                   ? "border-emerald-300/40 bg-emerald-300/10 text-emerald-300"
                   : "border-emerald-300/15 bg-black text-emerald-300/35"
               }`}
+              title={
+                activeTelemetry?.performance
+                  ? `Sim RTF: ${activeTelemetry.performance.sim_rtf.toFixed(2)}x | Physics: ${activeTelemetry.performance.physics_hz.toFixed(0)} Hz`
+                  : "Telemetry WebSocket stream"
+              }
             >
               TEL
             </span>
@@ -186,6 +191,11 @@ export function TopAvionicsBar({
                   ? "border-emerald-300/40 bg-emerald-300/10 text-emerald-300"
                   : "border-emerald-300/15 bg-black text-emerald-300/35"
               }`}
+              title={
+                activeTelemetry?.performance
+                  ? `OSMesa Camera: ${activeTelemetry.performance.camera_fps.toFixed(1)} fps`
+                  : "Dual-camera WebSocket stream"
+              }
             >
               CAM
             </span>

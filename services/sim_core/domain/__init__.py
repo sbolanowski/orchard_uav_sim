@@ -12,6 +12,7 @@ from sim_core.domain.entities import (
     EpisodeSummary,
     ImuSample,
     LandingQuality,
+    PerformanceMetrics,
     RangefinderSample,
     TelemetrySnapshot,
 )
@@ -59,6 +60,7 @@ __all__ = [
     "FlightMode",
     "ImuSample",
     "LandingQuality",
+    "PerformanceMetrics",
     "PhysicsEnginePort",
     "Pose3D",
     "RangefinderSample",

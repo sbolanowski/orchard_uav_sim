@@ -175,6 +175,11 @@ def serialize_telemetry(snapshot: TelemetrySnapshot) -> dict[str, object]:
             if snapshot.last_landing is not None
             else None
         ),
+        "performance": {
+            "sim_rtf": snapshot.performance.sim_rtf,
+            "physics_hz": snapshot.performance.physics_hz,
+            "camera_fps": snapshot.performance.camera_fps,
+        },
         "aruco_markers": [
             {
                 "marker_id": det.marker_id,

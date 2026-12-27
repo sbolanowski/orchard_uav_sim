@@ -165,6 +165,26 @@ class LandingQuality:
 
 
 @dataclass(frozen=True)
+class PerformanceMetrics:
+    """Real-time health diagnostics of the decoupled simulation runtime.
+
+    Attributes:
+        sim_rtf: Real-Time Factor (`sim_time_delta / wall_time_delta`; `1.0` = real time).
+        physics_hz: Measured MuJoCo physics loop frequency in Hz.
+        camera_fps: Measured offscreen OSMesa camera capture frequency in FPS.
+    """
+
+    sim_rtf: float = 0.0
+    physics_hz: float = 0.0
+    camera_fps: float = 0.0
+
+    def __post_init__(self) -> None:
+        """Ensure runtime diagnostics are non-negative."""
+        if self.sim_rtf < 0.0 or self.physics_hz < 0.0 or self.camera_fps < 0.0:
+            raise DomainValidationError("PerformanceMetrics values must be non-negative.")
+
+
+@dataclass(frozen=True)
 class TelemetrySnapshot:
     """Complete telemetry observation emitted on each telemetry tick.
 
@@ -208,6 +228,7 @@ class TelemetrySnapshot:
         )
     )
     last_landing: LandingQuality | None = None
+    performance: PerformanceMetrics = field(default_factory=PerformanceMetrics)
 
 
 @dataclass(frozen=True)

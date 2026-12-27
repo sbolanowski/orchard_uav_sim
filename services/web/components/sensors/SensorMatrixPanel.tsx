@@ -171,6 +171,28 @@ export function SensorMatrixPanel({
           </span>
         </div>
       )}
+
+      {/* Simulator Engine Health (Real-Time Factor, Physics Hz, OSMesa Camera FPS) */}
+      <div className="flex items-center justify-between rounded-lg border border-emerald-300/20 bg-black px-2.5 py-1.5 text-[9px] tabular-nums">
+        <span className="font-bold uppercase tracking-wider text-emerald-300/70">SIM HEALTH</span>
+        <span
+          className={`font-bold ${
+            (telemetry?.performance?.sim_rtf ?? 0) >= 0.9
+              ? "text-emerald-300"
+              : (telemetry?.performance?.sim_rtf ?? 0) >= 0.6
+                ? "text-amber-300"
+                : "text-red-400"
+          }`}
+        >
+          RTF {(telemetry?.performance?.sim_rtf ?? 0).toFixed(2)}x
+        </span>
+        <span className="text-sky-300">
+          {(telemetry?.performance?.physics_hz ?? 0).toFixed(0)} Hz
+        </span>
+        <span className="text-emerald-300/90">
+          CAM {(telemetry?.performance?.camera_fps ?? 0).toFixed(1)} fps
+        </span>
+      </div>
     </div>
   );
 }

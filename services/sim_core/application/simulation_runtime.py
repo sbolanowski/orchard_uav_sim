@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 
 from sim_core.application.battery_sensor import BatterySensorModel
 from sim_core.application.landing_monitor import LandingQualityMonitor
+from sim_core.application.perf_monitor import RuntimePerformanceMonitor
 from sim_core.application.teleop_safety import TeleopSafetyController
 from sim_core.config.constants import MILLISECONDS_PER_SECOND
 from sim_core.config.models import AppConfig
@@ -86,6 +87,7 @@ class SimulationRuntime:
             landing_config=config.simulation.landing,
             pad_config=config.world.landing_pad,
         )
+        self._perf_monitor = RuntimePerformanceMonitor()
 
         self._control_lock = threading.Lock()
         self._mailbox_lock = threading.Lock()
@@ -159,6 +161,7 @@ class SimulationRuntime:
             aruco_detections=self._latest_aruco,
             battery=bat_sample,
             last_landing=self._landing_monitor.last_landing,
+            performance=self._perf_monitor.snapshot(time.monotonic()),
         )
         with self._mailbox_lock:
             self._latest_telemetry = snapshot
@@ -324,6 +327,7 @@ class SimulationRuntime:
                 collided_obstacle=collided_obstacle,
             )
         step_dt = max(0.0, next_state.sim_time_s - prev_state.sim_time_s)
+        self._perf_monitor.record_physics_batch(now_mono, step_dt, 1)
         bat_sample = self._battery.step(
             dt_s=step_dt,
             motors_armed=safety.motors_armed,
@@ -358,6 +362,7 @@ class SimulationRuntime:
             aruco_detections=self._latest_aruco,
             battery=bat_sample,
             last_landing=self._landing_monitor.last_landing,
+            performance=self._perf_monitor.snapshot(now_mono),
         )
 
         self._record_edge_events(snapshot)
@@ -421,6 +426,7 @@ class SimulationRuntime:
             mode_out = None
             bat_sample = self._battery.read()
 
+            batch_sim_dt = 0.0
             for _ in range(substeps):
                 prev_state = next_state
                 elapsed_battery_s = timing.autonomy_budget_s - self._battery.remaining_s
@@ -442,6 +448,7 @@ class SimulationRuntime:
                     command=safe_cmd, estop_active=propulsion_off
                 )
                 step_dt = max(0.0, next_state.sim_time_s - prev_state.sim_time_s)
+                batch_sim_dt += step_dt
                 bat_sample = self._battery.step(
                     dt_s=step_dt,
                     motors_armed=safety_out.motors_armed,
@@ -456,6 +463,8 @@ class SimulationRuntime:
                 if landing_event is not None:
                     self._record_landing_event(landing_event)
                 next_step_wall += dt
+
+            self._perf_monitor.record_physics_batch(time.monotonic(), batch_sim_dt, substeps)
 
             if now_mono - next_step_wall > dt * max_substeps:
                 next_step_wall = now_mono
@@ -497,6 +506,7 @@ class SimulationRuntime:
                     aruco_detections=aruco_snapshot,
                     battery=bat_sample,
                     last_landing=self._landing_monitor.last_landing,
+                    performance=self._perf_monitor.snapshot(now_mono),
                 )
                 self._record_edge_events(snapshot)
                 self._recorder.record_sample(snapshot)
@@ -546,6 +556,7 @@ class SimulationRuntime:
             self._physics.reset(seed)
             self._battery.reset()
             self._landing_monitor.reset()
+            self._perf_monitor.reset()
             self._telemetry_seq = 0
             self._camera_seq = 0
             self._prev_geofence_clamped = False
@@ -634,6 +645,7 @@ class SimulationRuntime:
                 detections = self._latest_aruco
 
         self._camera_seq += 1
+        self._perf_monitor.record_camera_frame(time.monotonic())
         with self._control_lock:
             run_id = self._run_id
 

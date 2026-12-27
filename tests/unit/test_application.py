@@ -12,6 +12,7 @@ from sim_core.application import (
     BatterySensorModel,
     LandingQualityMonitor,
     ReplayService,
+    RuntimePerformanceMonitor,
     SimulationRuntime,
     TeleopSafetyController,
 )
@@ -451,6 +452,35 @@ def test_landing_quality_monitor_classifies_soft_and_hard_touchdowns() -> None:
     assert not hard.on_pad
     assert hard.impact_vz_mps == pytest.approx(1.45, abs=1e-3)
     assert hard.landing_error_cm == pytest.approx(150.0, abs=0.1)
+
+
+def test_runtime_performance_monitor_computes_rtf_physics_hz_and_camera_fps() -> None:
+    """RuntimePerformanceMonitor computes accurate rolling RTF, physics Hz, and camera FPS."""
+    perf = RuntimePerformanceMonitor(window_s=1.0)
+
+    # 10 batches of 20 steps (dt=0.005 -> 0.1s sim) across 1.0s wall time => RTF=1.0, 200 Hz
+    for idx in range(11):
+        t = 10.0 + idx * 0.1
+        perf.record_physics_batch(
+            wall_time_s=t,
+            sim_dt_s=0.1 if idx > 0 else 0.0,
+            step_count=20 if idx > 0 else 1,
+        )
+
+    # 13 camera frames across 1.0s wall time => 12.0 FPS
+    for idx in range(13):
+        perf.record_camera_frame(wall_time_s=10.0 + idx / 12.0)
+
+    snap = perf.snapshot(now_wall_s=11.0)
+    assert snap.sim_rtf == pytest.approx(1.0, abs=0.05)
+    assert snap.physics_hz == pytest.approx(201.0, abs=5.0)
+    assert snap.camera_fps == pytest.approx(12.0, abs=0.5)
+
+    perf.reset()
+    cleared = perf.snapshot(now_wall_s=12.0)
+    assert cleared.sim_rtf == 0.0
+    assert cleared.physics_hz == 0.0
+    assert cleared.camera_fps == 0.0
 
 
 def test_application_layer_has_zero_framework_imports() -> None:

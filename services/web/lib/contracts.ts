@@ -153,6 +153,12 @@ export interface LandingQualityData {
   sim_time_s: number;
 }
 
+export interface PerformanceData {
+  sim_rtf: number;
+  physics_hz: number;
+  camera_fps: number;
+}
+
 export interface TelemetryFrame {
   run_id: string;
   seq: number;
@@ -169,6 +175,7 @@ export interface TelemetryFrame {
   safety: SafetyFlags;
   battery: BatteryData;
   last_landing: LandingQualityData | null;
+  performance: PerformanceData;
   aruco_markers: ArUcoMarkerSummary[];
 }
 
@@ -336,6 +343,11 @@ export function replayRowToTelemetryFrame(
       critical: (row.battery_soc_pct ?? 100) <= 12,
     },
     last_landing: null,
+    performance: {
+      sim_rtf: 1.0,
+      physics_hz: 0,
+      camera_fps: 0,
+    },
     aruco_markers: markerIds.map((id) => ({
       marker_id: id,
       center_px: [0, 0] as [number, number],
