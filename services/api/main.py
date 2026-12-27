@@ -27,6 +27,7 @@ from api.schemas import (
     RecordingRequest,
     ResetRequest,
     TeleopRequest,
+    TrickRequest,
 )
 from api.stream_hub import StreamHub
 from sim_core.application.replay_service import ReplayService
@@ -237,6 +238,11 @@ def create_api_app(
     async def arm_motors(request: ArmRequest) -> dict[str, object]:
         """Arm (start) or disarm (stop) UAV propulsion motors."""
         return await _proxy_post("/internal/arm", request.model_dump())
+
+    @app.post("/api/v1/simulation/trick")
+    async def trigger_trick(request: TrickRequest) -> dict[str, object]:
+        """Trigger a 360-degree acrobatic maneuver (BACKFLIP, ROLL_CCW, ROLL_CW)."""
+        return await _proxy_post("/internal/trick", request.model_dump())
 
     @app.post("/api/v1/simulation/reset")
     async def reset_simulation(request: ResetRequest) -> dict[str, object]:

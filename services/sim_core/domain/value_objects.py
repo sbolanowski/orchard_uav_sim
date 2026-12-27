@@ -129,10 +129,12 @@ class Pose3D:
     Attributes:
         position: World `(x, y, z)` position in meters.
         orientation: Intrinsic ZYX Euler orientation in radians.
+        quaternion_wxyz: Singularity-free unit orientation quaternion `(w, x, y, z)`.
     """
 
     position: Vector3
     orientation: EulerAngles
+    quaternion_wxyz: tuple[float, float, float, float] = (1.0, 0.0, 0.0, 0.0)
 
 
 @dataclass(frozen=True)

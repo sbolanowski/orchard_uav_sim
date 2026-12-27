@@ -18,6 +18,7 @@ from sim_core.application import (
 )
 from sim_core.config import load_app_config
 from sim_core.domain import (
+    AcrobaticTrick,
     ArUcoDetection,
     AuditEvent,
     CameraId,
@@ -47,6 +48,7 @@ class FakePhysicsEngine:
         self._pos = Vector3(0.0, 0.0, 0.12)
         self._vel = Vector3(0.0, 0.0, 0.0)
         self.collided_obstacle: str | None = None
+        self._active_trick: AcrobaticTrick | None = None
         self.closed = False
 
     def reset(self, seed: int) -> DroneState:
@@ -94,6 +96,17 @@ class FakePhysicsEngine:
     def read_obstacle_collision(self) -> str | None:
         """Return currently simulated obstacle contact ID."""
         return self.collided_obstacle
+
+    def trigger_trick(self, trick: AcrobaticTrick) -> bool:
+        """Record an active acrobatic trick if idle."""
+        if self._active_trick is not None:
+            return False
+        self._active_trick = trick
+        return True
+
+    def read_active_trick(self) -> AcrobaticTrick | None:
+        """Return currently active acrobatic trick."""
+        return self._active_trick
 
     def render_camera_rgb(self, camera_id: CameraId) -> tuple[bytes, int, int]:
         """Return tiny synthetic RGB payload."""
@@ -481,6 +494,43 @@ def test_runtime_performance_monitor_computes_rtf_physics_hz_and_camera_fps() ->
     assert cleared.sim_rtf == 0.0
     assert cleared.physics_hz == 0.0
     assert cleared.camera_fps == 0.0
+
+
+def test_runtime_trigger_trick_enforces_safety_and_logs_event() -> None:
+    """Acrobatic tricks require armed motors and safe altitude, and log TRICK_EXECUTED."""
+    config = load_app_config()
+    physics = FakePhysicsEngine()
+    detector = FakeArUcoDetector()
+    store = FakeEpisodeStore()
+
+    runtime = SimulationRuntime(config=config, physics=physics, detector=detector, recorder=store)
+    runtime.set_recording(True)
+    runtime.step_once_sync(now_monotonic_s=299.0)
+
+    # Rejected while disarmed
+    ok, reason = runtime.trigger_trick(AcrobaticTrick.BACKFLIP)
+    assert not ok
+    assert reason == "motors_disarmed"
+
+    # Armed on the ground (< 1.0 m) -> rejected for altitude safety
+    assert runtime.set_motors_armed(True)
+    ok_low, reason_low = runtime.trigger_trick(AcrobaticTrick.BACKFLIP)
+    assert not ok_low
+    assert "altitude" in reason_low
+
+    # Climb above safe altitude -> accepted, switches mode to ACRO, logs TRICK_EXECUTED
+    physics._pos = Vector3(0.0, 0.0, 2.0)
+    ok_high, reason_high = runtime.trigger_trick(AcrobaticTrick.BACKFLIP)
+    assert ok_high
+    assert reason_high == "ok"
+
+    snap = runtime.step_once_sync(now_monotonic_s=300.0)
+    assert snap.mode is FlightMode.ACRO
+    assert snap.active_trick == AcrobaticTrick.BACKFLIP.value
+
+    trick_events = [ev for ev in store.events if ev.event_type is EventType.TRICK_EXECUTED]
+    assert len(trick_events) == 1
+    assert trick_events[0].payload["trick"] == "BACKFLIP"
 
 
 def test_application_layer_has_zero_framework_imports() -> None:

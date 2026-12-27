@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -47,8 +49,16 @@ class ArmRequest(BaseModel):
     armed: bool = Field(description="True to start motors and enable flight/battery discharge.")
 
 
+class TrickRequest(BaseModel):
+    """Request payload to trigger an acrobatic 360-degree flip or roll maneuver."""
+
+    trick: Literal["BACKFLIP", "ROLL_CCW", "ROLL_CW"] = Field(
+        description="Acrobatic maneuver: BACKFLIP (X), ROLL_CCW (Z), or ROLL_CW (C)."
+    )
+
+
 class PoseSchema(BaseModel):
-    """6-DoF World ENU pose schema."""
+    """6-DoF World ENU pose schema including unit orientation quaternion."""
 
     x: float
     y: float
@@ -56,6 +66,10 @@ class PoseSchema(BaseModel):
     roll: float
     pitch: float
     yaw: float
+    qw: float = 1.0
+    qx: float = 0.0
+    qy: float = 0.0
+    qz: float = 0.0
 
 
 class VelocitySchema(BaseModel):
@@ -156,6 +170,7 @@ class TelemetryFrameSchema(BaseModel):
     battery: BatterySchema
     last_landing: LandingQualitySchema | None = None
     performance: PerformanceSchema = Field(default_factory=PerformanceSchema)
+    active_trick: str | None = None
     aruco_markers: list[ArUcoMarkerSchema]
 
 

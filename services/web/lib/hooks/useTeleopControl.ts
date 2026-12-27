@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   sendTeleopCommand,
+  triggerAcroTrick,
   triggerEmergencyStop,
 } from "@/lib/apiClient";
 import {
@@ -13,7 +14,11 @@ import {
   TELEOP_HEARTBEAT_INTERVAL_MS,
   WS_RECONNECT_DELAY_MS,
 } from "@/lib/constants";
-import type { PublicConfig, TeleopCommandPayload } from "@/lib/contracts";
+import type {
+  AcrobaticTrickName,
+  PublicConfig,
+  TeleopCommandPayload,
+} from "@/lib/contracts";
 
 const ZERO_CMD: TeleopCommandPayload = {
   vx_mps: 0,
@@ -40,6 +45,12 @@ const CONTROLLED_CODES = new Set([
   "ArrowRight",
 ]);
 
+const TRICK_HOTKEYS: Record<string, AcrobaticTrickName> = {
+  KeyZ: "ROLL_CCW",
+  KeyX: "BACKFLIP",
+  KeyC: "ROLL_CW",
+};
+
 export interface TeleopControlState {
   activeKeys: Set<string>;
   speedScale: number;
@@ -50,6 +61,7 @@ export interface TeleopControlState {
   setButtonVector: (cmd: TeleopCommandPayload) => void;
   sendZeroHover: () => void;
   triggerTakeoffAssist: () => void;
+  triggerTrick: (trick: AcrobaticTrickName) => Promise<void>;
   triggerEstop: () => Promise<void>;
 }
 
@@ -182,6 +194,15 @@ export function useTeleopControl(
     }, TAKEOFF_ASSIST_DURATION_MS);
   }, [cancelTakeoffAssist, computeCurrentCommand, dispatchCommand, enabled]);
 
+  const triggerTrick = useCallback(
+    async (trick: AcrobaticTrickName) => {
+      if (!enabled) return;
+      cancelTakeoffAssist();
+      await triggerAcroTrick(trick).catch(() => undefined);
+    },
+    [cancelTakeoffAssist, enabled]
+  );
+
   // Persistent low-latency WebSocket `/ws/teleop`
   useEffect(() => {
     if (!enabled) {
@@ -247,6 +268,15 @@ export function useTeleopControl(
         return;
       }
 
+      const trick = TRICK_HOTKEYS[event.code];
+      if (trick) {
+        event.preventDefault();
+        if (!event.repeat) {
+          void triggerTrick(trick);
+        }
+        return;
+      }
+
       if (!CONTROLLED_CODES.has(event.code)) return;
 
       // Prevent Space/Arrow from triggering focused UI buttons or scrolling
@@ -306,7 +336,14 @@ export function useTeleopControl(
       window.clearInterval(heartbeat);
       cancelTakeoffAssist();
     };
-  }, [cancelTakeoffAssist, computeCurrentCommand, dispatchCommand, enabled, triggerEstop]);
+  }, [
+    cancelTakeoffAssist,
+    computeCurrentCommand,
+    dispatchCommand,
+    enabled,
+    triggerEstop,
+    triggerTrick,
+  ]);
 
   return {
     activeKeys,
@@ -318,6 +355,7 @@ export function useTeleopControl(
     setButtonVector,
     sendZeroHover,
     triggerTakeoffAssist,
+    triggerTrick,
     triggerEstop,
   };
 }

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from sim_core.config import load_app_config
-from sim_core.domain import CameraId, TeleopCommand
+from sim_core.domain import AcrobaticTrick, CameraId, TeleopCommand
 from sim_core.infrastructure.mujoco import MuJoCoPhysicsEngine
 from sim_core.infrastructure.vision import OpenCvArUcoDetector
 
@@ -162,5 +162,64 @@ def test_mujoco_tree_collider_blocks_drone_passage(tmp_path: Path) -> None:
             f"Drone penetrated tree '{target_tree.tree_id}': min_dist={min_dist:.3f}m < "
             f"collider_radius={expected_col_r:.3f}m"
         )
+    finally:
+        engine.close()
+
+
+@pytest.mark.parametrize(
+    ("trick", "axis", "expected_sign"),
+    [
+        (AcrobaticTrick.BACKFLIP, "y", -1.0),
+        (AcrobaticTrick.ROLL_CCW, "x", -1.0),
+        (AcrobaticTrick.ROLL_CW, "x", 1.0),
+    ],
+)
+def test_mujoco_acrobatic_flips_execute_360_and_recover_safely(
+    tmp_path: Path,
+    trick: AcrobaticTrick,
+    axis: str,
+    expected_sign: float,
+) -> None:
+    """Real MuJoCo 3-phase acro maneuver spins full 360° on the requested axis and recovers."""
+    config = load_app_config()
+    dt = config.simulation.timing.physics_dt_s
+    engine = MuJoCoPhysicsEngine(config=config, artifacts_dir=tmp_path)
+    try:
+        # Climb cleanly to ~2.2 m AGL before executing maneuver
+        for _ in range(round(2.0 / dt)):
+            engine.step(TeleopCommand(vz_mps=1.2), estop_active=False)
+        for _ in range(round(0.4 / dt)):
+            engine.step(TeleopCommand.zero(), estop_active=False)
+
+        assert engine.trigger_trick(trick)
+        assert engine.read_active_trick() is trick
+
+        peak_signed_rate = 0.0
+        min_z = float("inf")
+        integrated_rad = 0.0
+        for _ in range(round(1.6 / dt)):
+            state = engine.step(TeleopCommand.zero(), estop_active=False)
+            min_z = min(min_z, state.pose.position.z)
+            omega = state.twist.angular.y if axis == "y" else state.twist.angular.x
+            signed_omega = expected_sign * omega
+            peak_signed_rate = max(peak_signed_rate, signed_omega)
+            if engine.read_active_trick() is not None:
+                integrated_rad += max(0.0, signed_omega) * dt
+
+        # Stabilize briefly after maneuver completes
+        for _ in range(round(0.5 / dt)):
+            engine.step(TeleopCommand.zero(), estop_active=False)
+
+        final_state = engine.read_drone_state()
+        assert engine.read_active_trick() is None, f"Trick {trick.value} failed to complete"
+        assert peak_signed_rate > 7.5, (
+            f"Expected vigorous rotation rate for {trick.value}, got {peak_signed_rate:.2f} rad/s"
+        )
+        assert integrated_rad > 5.0, (
+            f"Expected near-360° integrated rotation for {trick.value}, got {integrated_rad:.2f}rad"
+        )
+        assert min_z > 0.4, f"Drone dropped too low during {trick.value}: min_z={min_z:.2f}m"
+        assert abs(final_state.pose.orientation.roll) < 0.35
+        assert abs(final_state.pose.orientation.pitch) < 0.35
     finally:
         engine.close()

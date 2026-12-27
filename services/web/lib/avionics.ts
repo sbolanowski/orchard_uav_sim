@@ -82,7 +82,20 @@ export function computeHomeNavigation(
  * Y-up scene coordinates `(X=East, Y=Up, Z=South)`.
  */
 export function enuToThreeCoords(x: number, y: number, z: number): [number, number, number] {
-  return [x, z, -y];
+  return [x, z, y === 0 ? 0 : -y];
+}
+
+/**
+ * Map a unit orientation quaternion `(qw, qx, qy, qz)` from World ENU into Three.js
+ * Y-up quaternion format `(x, y, z, w)` for singularity-free 360-degree flips & rolls.
+ */
+export function enuQuaternionToThree(
+  qw: number,
+  qx: number,
+  qy: number,
+  qz: number
+): [number, number, number, number] {
+  return [qx, qz, qy === 0 ? 0 : -qy, qw];
 }
 
 /** Clamp PFD pitch display angle symmetrically to `[-maxDeg, +maxDeg]`. */

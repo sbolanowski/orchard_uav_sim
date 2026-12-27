@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 import { DigitalTwinCamPip } from "@/components/cameras/DigitalTwinCamPip";
-import { enuToThreeCoords } from "@/lib/avionics";
+import { enuQuaternionToThree, enuToThreeCoords } from "@/lib/avionics";
 import { TRAIL_MAX_POINTS, VIEWPORT_DEFAULTS } from "@/lib/constants";
 import type {
   CameraBundle,
@@ -499,7 +499,25 @@ export function DroneViewport3D({
       if (latest) {
         const pos = enuToThree(latest.pose.x, latest.pose.y, latest.pose.z);
         droneGroup.position.copy(pos);
-        droneGroup.rotation.set(latest.pose.roll, latest.pose.yaw, -latest.pose.pitch);
+
+        // Use singularity-free unit quaternion for silky 360° backflips & barrel rolls
+        const hasQuat =
+          latest.pose.qx !== 0 ||
+          latest.pose.qy !== 0 ||
+          latest.pose.qz !== 0 ||
+          Math.abs(latest.pose.roll) + Math.abs(latest.pose.pitch) + Math.abs(latest.pose.yaw) <
+            1e-4;
+        if (hasQuat) {
+          const [tx, ty, tz, tw] = enuQuaternionToThree(
+            latest.pose.qw,
+            latest.pose.qx,
+            latest.pose.qy,
+            latest.pose.qz
+          );
+          droneGroup.quaternion.set(tx, ty, tz, tw).normalize();
+        } else {
+          droneGroup.rotation.set(latest.pose.roll, latest.pose.yaw, -latest.pose.pitch);
+        }
 
         if (latest.safety.motors_armed && !latest.safety.estop_active) {
           rotorMeshes.forEach((m) => {
@@ -631,8 +649,15 @@ export function DroneViewport3D({
       </div>
       <div className="relative min-h-0 flex-1">
         <div ref={containerRef} className="h-full w-full cursor-grab active:cursor-grabbing" />
-        {(telemetry?.safety.collision_active || telemetry?.safety.geofence_clamped) && (
+        {(telemetry?.active_trick ||
+          telemetry?.safety.collision_active ||
+          telemetry?.safety.geofence_clamped) && (
           <div className="pointer-events-none absolute left-1/2 top-3 z-10 flex -translate-x-1/2 items-center gap-2">
+            {telemetry.active_trick && (
+              <span className="rounded bg-sky-400/95 px-2.5 py-0.5 text-[10px] font-extrabold tracking-widest text-black shadow">
+                ACRO: {telemetry.active_trick.replace("_", " ")}
+              </span>
+            )}
             {telemetry.safety.collision_active && (
               <span className="rounded bg-red-600/90 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-white shadow">
                 COLLISION

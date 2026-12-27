@@ -80,6 +80,8 @@ export interface TreePlacementConfig {
   rotation_rad: number;
 }
 
+export type AcrobaticTrickName = "BACKFLIP" | "ROLL_CCW" | "ROLL_CW";
+
 export interface Pose3D {
   x: number;
   y: number;
@@ -87,6 +89,10 @@ export interface Pose3D {
   roll: number;
   pitch: number;
   yaw: number;
+  qw: number;
+  qx: number;
+  qy: number;
+  qz: number;
 }
 
 export interface Velocity3D {
@@ -176,6 +182,7 @@ export interface TelemetryFrame {
   battery: BatteryData;
   last_landing: LandingQualityData | null;
   performance: PerformanceData;
+  active_trick: string | null;
   aruco_markers: ArUcoMarkerSummary[];
 }
 
@@ -298,6 +305,10 @@ export function replayRowToTelemetryFrame(
       roll: row.roll,
       pitch: row.pitch,
       yaw: row.yaw,
+      qw: 1,
+      qx: 0,
+      qy: 0,
+      qz: 0,
     },
     velocity: {
       vx: row.vx,
@@ -348,6 +359,7 @@ export function replayRowToTelemetryFrame(
       physics_hz: 0,
       camera_fps: 0,
     },
+    active_trick: null,
     aruco_markers: markerIds.map((id) => ({
       marker_id: id,
       center_px: [0, 0] as [number, number],

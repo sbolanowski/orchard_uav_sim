@@ -39,7 +39,10 @@ export function CompactFlightDeck({
   const batteryLowCaution = telemetry?.battery.low_warning ?? false;
   const batteryDepleted = (telemetry?.battery.remaining_s ?? 60) <= 0;
   const isRecording = telemetry?.recording ?? false;
+  const activeTrick = telemetry?.active_trick ?? null;
+  const altitudeM = telemetry?.pose.z ?? 0;
   const flightLocked = disabled || !motorsArmed || estopActive || batteryDepleted;
+  const acroLocked = flightLocked || altitudeM < 1.0 || activeTrick !== null;
 
   const bindHold = (vec: TeleopCommandPayload) => ({
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -240,6 +243,49 @@ export function CompactFlightDeck({
           } disabled:opacity-30`}
         >
           ▼ DESCEND (F)
+        </button>
+      </div>
+
+      {/* Acrobatic 360-Degree Maneuvers: Z (Roll CCW), X (Backflip), C (Roll CW) */}
+      <div className="grid grid-cols-3 gap-1.5">
+        <button
+          type="button"
+          disabled={acroLocked}
+          onClick={() => void teleop.triggerTrick("ROLL_CCW")}
+          title="360° Counter-Clockwise Roll (Key Z — requires ≥ 1.0m AGL)"
+          className={`rounded border py-1 text-[9.5px] font-bold tracking-wider transition disabled:opacity-30 ${
+            activeTrick === "ROLL_CCW"
+              ? "border-sky-300 bg-sky-300 text-black shadow-[0_0_8px_rgba(125,211,252,0.5)]"
+              : "border-sky-400/40 bg-sky-400/10 text-sky-300 hover:bg-sky-400/20"
+          }`}
+        >
+          ↺ ROLL CCW (Z)
+        </button>
+        <button
+          type="button"
+          disabled={acroLocked}
+          onClick={() => void teleop.triggerTrick("BACKFLIP")}
+          title="360° Backflip (Key X — requires ≥ 1.0m AGL)"
+          className={`rounded border py-1 text-[9.5px] font-bold tracking-wider transition disabled:opacity-30 ${
+            activeTrick === "BACKFLIP"
+              ? "border-sky-300 bg-sky-300 text-black shadow-[0_0_8px_rgba(125,211,252,0.5)]"
+              : "border-sky-400/40 bg-sky-400/10 text-sky-300 hover:bg-sky-400/20"
+          }`}
+        >
+          ⟳ FLIP (X)
+        </button>
+        <button
+          type="button"
+          disabled={acroLocked}
+          onClick={() => void teleop.triggerTrick("ROLL_CW")}
+          title="360° Clockwise Roll (Key C — requires ≥ 1.0m AGL)"
+          className={`rounded border py-1 text-[9.5px] font-bold tracking-wider transition disabled:opacity-30 ${
+            activeTrick === "ROLL_CW"
+              ? "border-sky-300 bg-sky-300 text-black shadow-[0_0_8px_rgba(125,211,252,0.5)]"
+              : "border-sky-400/40 bg-sky-400/10 text-sky-300 hover:bg-sky-400/20"
+          }`}
+        >
+          ↻ ROLL CW (C)
         </button>
       </div>
 

@@ -19,6 +19,7 @@ from sim_core.config.constants import (
     SIMULATION_YAML_RELPATH,
 )
 from sim_core.config.models import (
+    AcrobaticsConfig,
     AppConfig,
     ArUcoConfig,
     BatterySensorConfig,
@@ -129,6 +130,7 @@ def _parse_simulation_config(raw: dict[str, Any]) -> SimulationConfig:
     geofence_raw = _require_section(raw, "geofence", "simulation")
     transport_raw = _require_section(raw, "transport", "simulation")
     landing_raw = _require_section(raw, "landing", "simulation")
+    acro_raw = _require_section(raw, "acrobatics", "simulation")
 
     return SimulationConfig(
         schema_version=str(_require_field(raw, "schema_version", "simulation")),
@@ -216,6 +218,23 @@ def _parse_simulation_config(raw: dict[str, Any]) -> SimulationConfig:
             soft_landing_max_vz_mps=float(
                 _require_field(landing_raw, "soft_landing_max_vz_mps", "landing")
             ),
+        ),
+        acrobatics=AcrobaticsConfig(
+            min_altitude_m=float(_require_field(acro_raw, "min_altitude_m", "acrobatics")),
+            pop_duration_s=float(_require_field(acro_raw, "pop_duration_s", "acrobatics")),
+            pop_thrust_ratio=float(_require_field(acro_raw, "pop_thrust_ratio", "acrobatics")),
+            flip_rate_radps=float(_require_field(acro_raw, "flip_rate_radps", "acrobatics")),
+            flip_target_rad=float(_require_field(acro_raw, "flip_target_rad", "acrobatics")),
+            flip_thrust_ratio=float(_require_field(acro_raw, "flip_thrust_ratio", "acrobatics")),
+            max_flip_duration_s=float(
+                _require_field(acro_raw, "max_flip_duration_s", "acrobatics")
+            ),
+            recover_duration_s=float(
+                _require_field(acro_raw, "recover_duration_s", "acrobatics")
+            ),
+            recover_vz_mps=float(_require_field(acro_raw, "recover_vz_mps", "acrobatics")),
+            rate_kp=float(_require_field(acro_raw, "rate_kp", "acrobatics")),
+            stabilize_kd=float(_require_field(acro_raw, "stabilize_kd", "acrobatics")),
         ),
     )
 

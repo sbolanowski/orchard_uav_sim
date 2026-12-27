@@ -2,6 +2,7 @@
 
 import { DEFAULT_API_BASE_URL } from "@/lib/constants";
 import type {
+  AcrobaticTrickName,
   EpisodeDetail,
   EpisodeSummary,
   HealthResponse,
@@ -51,6 +52,18 @@ export function setMotorsArmed(armed: boolean): Promise<{ motors_armed: boolean 
     method: "POST",
     body: JSON.stringify({ armed }),
   });
+}
+
+export function triggerAcroTrick(
+  trick: AcrobaticTrickName
+): Promise<{ accepted: boolean; trick: AcrobaticTrickName; reason: string }> {
+  return fetchJson<{ accepted: boolean; trick: AcrobaticTrickName; reason: string }>(
+    "/api/v1/simulation/trick",
+    {
+      method: "POST",
+      body: JSON.stringify({ trick }),
+    }
+  );
 }
 
 export function resetEpisode(

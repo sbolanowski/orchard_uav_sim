@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   clampPitchDeg,
   computeHomeNavigation,
+  enuQuaternionToThree,
   enuToThreeCoords,
   normalizeHeadingDeg,
   wrapSignedAngleDeg,
@@ -48,6 +49,14 @@ describe("avionics coordinate and heading math", () => {
 
   it("maps World ENU (x=East, y=North, z=Up) into Three.js Y-up (x, z, -y)", () => {
     expect(enuToThreeCoords(2.5, 4.0, 1.8)).toEqual([2.5, 1.8, -4.0]);
+  });
+
+  it("maps ENU unit quaternions (w,x,y,z) into Three.js (x,z,-y,w) without gimbal lock", () => {
+    // 90° pitch up (backflip midpoint): ENU (w=cos(-45°), x=0, y=sin(-45°), z=0)
+    const s = Math.SQRT1_2;
+    expect(enuQuaternionToThree(s, 0, -s, 0)).toEqual([0, 0, s, s]);
+    // 90° CW roll: ENU (w=cos(45°), x=sin(45°), y=0, z=0) -> Three.js +X rotation
+    expect(enuQuaternionToThree(s, s, 0, 0)).toEqual([s, 0, 0, s]);
   });
 
   it("clamps PFD pitch angles symmetrically to ±45 degrees by default", () => {
@@ -101,7 +110,18 @@ describe("replayRowToTelemetryFrame contract adapter", () => {
 
     const frame = replayRowToTelemetryFrame("demo_run", row);
     expect(frame.run_id).toBe("demo_run");
-    expect(frame.pose).toEqual({ x: 1.0, y: -2.0, z: 3.0, roll: 0.05, pitch: -0.04, yaw: 0.5 });
+    expect(frame.pose).toEqual({
+      x: 1.0,
+      y: -2.0,
+      z: 3.0,
+      roll: 0.05,
+      pitch: -0.04,
+      yaw: 0.5,
+      qw: 1,
+      qx: 0,
+      qy: 0,
+      qz: 0,
+    });
     expect(frame.aruco_markers.map((m) => m.marker_id)).toEqual([0, 3]);
     expect(frame.safety.collision_active).toBe(false);
     expect(frame.performance.sim_rtf).toBe(1.0);

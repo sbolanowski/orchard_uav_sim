@@ -7,6 +7,7 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
@@ -14,7 +15,7 @@ from pydantic import BaseModel
 from sim_core.application import SimulationRuntime
 from sim_core.config import load_app_config
 from sim_core.config.constants import DEFAULT_ARTIFACTS_DIR_ENV
-from sim_core.domain import TeleopCommand
+from sim_core.domain import AcrobaticTrick, TeleopCommand
 from sim_core.infrastructure.mujoco import MuJoCoPhysicsEngine
 from sim_core.infrastructure.storage import ParquetEpisodeStore
 from sim_core.infrastructure.vision import OpenCvArUcoDetector
@@ -51,6 +52,12 @@ class InternalArmRequest(BaseModel):
     """Request payload to arm or disarm UAV propulsion motors."""
 
     armed: bool
+
+
+class InternalTrickRequest(BaseModel):
+    """Request payload to trigger a 360-degree acrobatic maneuver."""
+
+    trick: Literal["BACKFLIP", "ROLL_CCW", "ROLL_CW"]
 
 
 def _resolve_artifacts_dir() -> Path:
@@ -137,6 +144,14 @@ def create_sim_core_app() -> FastAPI:
         """Arm or disarm UAV propulsion motors."""
         resulting = runtime_holder["runtime"].set_motors_armed(payload.armed)
         return {"motors_armed": resulting}
+
+    @app.post("/internal/trick")
+    def trigger_trick(payload: InternalTrickRequest) -> dict[str, object]:
+        """Trigger a 360-degree acrobatic maneuver (BACKFLIP, ROLL_CCW, ROLL_CW)."""
+        accepted, reason = runtime_holder["runtime"].trigger_trick(
+            AcrobaticTrick(payload.trick)
+        )
+        return {"accepted": accepted, "trick": payload.trick, "reason": reason}
 
     @app.post("/internal/reset")
     def reset_simulation(payload: InternalResetRequest) -> dict[str, object]:

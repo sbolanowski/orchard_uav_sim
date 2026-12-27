@@ -11,7 +11,16 @@ class FlightMode(StrEnum):
     DISARMED = "DISARMED"
     IDLE = "IDLE"
     TELEOP = "TELEOP"
+    ACRO = "ACRO"
     ESTOP = "ESTOP"
+
+
+class AcrobaticTrick(StrEnum):
+    """Supported 360-degree acrobatic maneuvers."""
+
+    BACKFLIP = "BACKFLIP"
+    ROLL_CCW = "ROLL_CCW"
+    ROLL_CW = "ROLL_CW"
 
 
 class CameraId(StrEnum):
@@ -36,5 +45,6 @@ class EventType(StrEnum):
     COLLISION = "COLLISION"
     SOFT_LANDING = "SOFT_LANDING"
     HARD_LANDING = "HARD_LANDING"
+    TRICK_EXECUTED = "TRICK_EXECUTED"
     ARUCO_LOCKED = "ARUCO_LOCKED"
     ARUCO_LOST = "ARUCO_LOST"

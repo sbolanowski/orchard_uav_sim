@@ -229,6 +229,7 @@ class TelemetrySnapshot:
     )
     last_landing: LandingQuality | None = None
     performance: PerformanceMetrics = field(default_factory=PerformanceMetrics)
+    active_trick: str | None = None
 
 
 @dataclass(frozen=True)

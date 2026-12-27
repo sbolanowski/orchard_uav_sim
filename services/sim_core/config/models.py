@@ -235,6 +235,34 @@ class LandingQualityConfig:
 
 
 @dataclass(frozen=True)
+class AcrobaticsConfig:
+    """Acrobatic 360-degree flip/roll maneuver tuning and safety parameters."""
+
+    min_altitude_m: float = 1.0
+    pop_duration_s: float = 0.16
+    pop_thrust_ratio: float = 1.85
+    flip_rate_radps: float = 11.5
+    flip_target_rad: float = 5.55
+    flip_thrust_ratio: float = 0.12
+    max_flip_duration_s: float = 0.68
+    recover_duration_s: float = 0.36
+    recover_vz_mps: float = 0.45
+    rate_kp: float = 0.36
+    stabilize_kd: float = 0.22
+
+    def __post_init__(self) -> None:
+        """Validate acrobatic maneuver physical bounds."""
+        if self.min_altitude_m <= 0.0:
+            raise ConfigurationError("acrobatics.min_altitude_m must be positive.")
+        if self.pop_duration_s < 0.0 or self.max_flip_duration_s <= 0.0:
+            raise ConfigurationError("acrobatics phase durations are invalid.")
+        if self.flip_rate_radps <= 0.0 or self.flip_target_rad <= 0.0:
+            raise ConfigurationError("acrobatics flip rate and target angle must be positive.")
+        if self.rate_kp <= 0.0 or self.stabilize_kd < 0.0:
+            raise ConfigurationError("acrobatics torque gains must be non-negative.")
+
+
+@dataclass(frozen=True)
 class SimulationConfig:
     """Root configuration parsed from `configs/constants/simulation.yaml`."""
 
@@ -245,6 +273,7 @@ class SimulationConfig:
     geofence: GeofenceConfig
     transport: TransportConfig
     landing: LandingQualityConfig = LandingQualityConfig()
+    acrobatics: AcrobaticsConfig = AcrobaticsConfig()
 
 
 @dataclass(frozen=True)

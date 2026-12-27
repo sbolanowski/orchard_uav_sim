@@ -16,7 +16,7 @@ from sim_core.domain.entities import (
     RangefinderSample,
     TelemetrySnapshot,
 )
-from sim_core.domain.enums import CameraId, EventType, FlightMode
+from sim_core.domain.enums import AcrobaticTrick, CameraId, EventType, FlightMode
 from sim_core.domain.exceptions import (
     DomainError,
     DomainValidationError,
@@ -40,6 +40,7 @@ from sim_core.domain.value_objects import (
 )
 
 __all__ = [
+    "AcrobaticTrick",
     "ArUcoDetection",
     "ArUcoDetectorPort",
     "AuditEvent",

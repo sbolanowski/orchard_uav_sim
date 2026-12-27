@@ -13,7 +13,7 @@ from sim_core.domain.entities import (
     RangefinderSample,
     TelemetrySnapshot,
 )
-from sim_core.domain.enums import CameraId
+from sim_core.domain.enums import AcrobaticTrick, CameraId
 from sim_core.domain.value_objects import ArUcoDetection, TeleopCommand
 
 
@@ -57,6 +57,14 @@ class PhysicsEnginePort(Protocol):
 
     def read_obstacle_collision(self) -> str | None:
         """Return the obstacle ID currently contacting the UAV collider, or None."""
+        ...
+
+    def trigger_trick(self, trick: AcrobaticTrick) -> bool:
+        """Initiate an acrobatic 360-degree flip or roll maneuver if idle."""
+        ...
+
+    def read_active_trick(self) -> AcrobaticTrick | None:
+        """Return the currently executing acrobatic maneuver, or None."""
         ...
 
     def render_camera_rgb(self, camera_id: CameraId) -> tuple[bytes, int, int]:

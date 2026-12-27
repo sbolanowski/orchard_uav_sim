@@ -13,7 +13,7 @@ import numpy as np
 from sim_core.config.constants import GENERATED_SUBDIR, PAD_TEXTURE_FILENAME
 from sim_core.config.models import AppConfig
 from sim_core.domain.entities import DroneState, ImuSample, RangefinderSample
-from sim_core.domain.enums import CameraId
+from sim_core.domain.enums import AcrobaticTrick, CameraId
 from sim_core.domain.value_objects import EulerAngles, Pose3D, TeleopCommand, Twist3D, Vector3
 from sim_core.infrastructure.mujoco.world_builder import build_phase0_mjcf_xml
 from sim_core.infrastructure.vision.aruco_pad import generate_aruco_pad_texture
@@ -99,6 +99,10 @@ class MuJoCoPhysicsEngine:
         self._front_renderer: mujoco.Renderer | None = None
         self._downward_renderer: mujoco.Renderer | None = None
         self._filtered_thrust_n: float = 0.0
+        self._active_trick: AcrobaticTrick | None = None
+        self._trick_phase: str = "POP"
+        self._trick_phase_elapsed_s: float = 0.0
+        self._trick_accumulated_rad: float = 0.0
 
         self.reset(config.mission.default_seed)
 
@@ -114,6 +118,10 @@ class MuJoCoPhysicsEngine:
         with self._state_lock:
             self._rng = np.random.default_rng(seed)
             self._filtered_thrust_n = 0.0
+            self._active_trick = None
+            self._trick_phase = "POP"
+            self._trick_phase_elapsed_s = 0.0
+            self._trick_accumulated_rad = 0.0
             mujoco.mj_resetData(self._model, self._data)
             self._data.xfrc_applied[:] = 0.0
             mujoco.mj_forward(self._model, self._data)
@@ -132,15 +140,130 @@ class MuJoCoPhysicsEngine:
         with self._state_lock:
             if estop_active:
                 self._filtered_thrust_n = 0.0
+                self._active_trick = None
                 self._data.xfrc_applied[self._drone_body_id] = np.zeros(
                     _WRENCH_DOF_COUNT, dtype=np.float64
                 )
+            elif self._active_trick is not None:
+                wrench = self._compute_acro_wrench_unlocked()
+                self._data.xfrc_applied[self._drone_body_id] = wrench
             else:
                 wrench = self._compute_stabilized_wrench_unlocked(command)
                 self._data.xfrc_applied[self._drone_body_id] = wrench
 
             mujoco.mj_step(self._model, self._data)
             return self._read_drone_state_unlocked()
+
+    def trigger_trick(self, trick: AcrobaticTrick) -> bool:
+        """Start a 3-phase acrobatic 360-degree maneuver if none is currently running."""
+        with self._state_lock:
+            if self._active_trick is not None:
+                return False
+            self._active_trick = trick
+            self._trick_phase = "POP"
+            self._trick_phase_elapsed_s = 0.0
+            self._trick_accumulated_rad = 0.0
+            return True
+
+    def read_active_trick(self) -> AcrobaticTrick | None:
+        """Return the currently executing acrobatic trick, or None."""
+        with self._state_lock:
+            return self._active_trick
+
+    def _compute_acro_wrench_unlocked(self) -> np.ndarray:
+        """Execute 3-phase (POP -> FLIP -> RECOVER) rigid-body 360-degree acrobatic maneuver."""
+        assert self._active_trick is not None
+        acro = self._config.simulation.acrobatics
+        drone_cfg = self._config.simulation.drone
+        dt = self._config.simulation.timing.physics_dt_s
+        weight_n = drone_cfg.mass_kg * drone_cfg.gravity_mps2
+
+        state = self._read_drone_state_unlocked()
+        vel_w = state.twist.linear
+        ang_b = state.twist.angular
+        rot_mat = self._data.xmat[self._drone_body_id].reshape(3, 3)
+        body_z_world = rot_mat[:, 2]
+
+        if self._trick_phase == "POP":
+            # Phase 1: Vertical punch while level to gain altitude clearance before inverting
+            thrust_n = acro.pop_thrust_ratio * weight_n
+            self._filtered_thrust_n = thrust_n
+            fx_w = thrust_n * float(body_z_world[0]) - drone_cfg.linear_damping * vel_w.x
+            fy_w = thrust_n * float(body_z_world[1]) - drone_cfg.linear_damping * vel_w.y
+            fz_w = thrust_n * float(body_z_world[2]) - drone_cfg.linear_damping * vel_w.z
+
+            tau_roll_b = (
+                -drone_cfg.attitude_kp_rp * state.pose.orientation.roll
+                - drone_cfg.attitude_kd_rp * ang_b.x
+            )
+            tau_pitch_b = (
+                -drone_cfg.attitude_kp_rp * state.pose.orientation.pitch
+                - drone_cfg.attitude_kd_rp * ang_b.y
+            )
+            tau_yaw_b = -drone_cfg.angular_damping * ang_b.z
+            tau_w = rot_mat @ np.array([tau_roll_b, tau_pitch_b, tau_yaw_b], dtype=np.float64)
+
+            self._trick_phase_elapsed_s += dt
+            if self._trick_phase_elapsed_s >= acro.pop_duration_s:
+                self._trick_phase = "FLIP"
+                self._trick_phase_elapsed_s = 0.0
+                self._trick_accumulated_rad = 0.0
+
+            return np.array(
+                [fx_w, fy_w, fz_w, float(tau_w[0]), float(tau_w[1]), float(tau_w[2])],
+                dtype=np.float64,
+            )
+
+        if self._trick_phase == "FLIP":
+            # Phase 2: Singularity-free body angular-rate torque around the trick axis
+            if self._active_trick is AcrobaticTrick.BACKFLIP:
+                tau_roll_b = -acro.stabilize_kd * ang_b.x
+                tau_pitch_b = acro.rate_kp * (-acro.flip_rate_radps - ang_b.y)
+                tau_yaw_b = -acro.stabilize_kd * ang_b.z
+                self._trick_accumulated_rad += max(0.0, -ang_b.y) * dt
+            elif self._active_trick is AcrobaticTrick.ROLL_CCW:
+                tau_roll_b = acro.rate_kp * (-acro.flip_rate_radps - ang_b.x)
+                tau_pitch_b = -acro.stabilize_kd * ang_b.y
+                tau_yaw_b = -acro.stabilize_kd * ang_b.z
+                self._trick_accumulated_rad += max(0.0, -ang_b.x) * dt
+            else:
+                tau_roll_b = acro.rate_kp * (acro.flip_rate_radps - ang_b.x)
+                tau_pitch_b = -acro.stabilize_kd * ang_b.y
+                tau_yaw_b = -acro.stabilize_kd * ang_b.z
+                self._trick_accumulated_rad += max(0.0, ang_b.x) * dt
+
+            thrust_n = acro.flip_thrust_ratio * weight_n
+            self._filtered_thrust_n = thrust_n
+            fx_w = thrust_n * float(body_z_world[0]) - drone_cfg.linear_damping * vel_w.x
+            fy_w = thrust_n * float(body_z_world[1]) - drone_cfg.linear_damping * vel_w.y
+            fz_w = thrust_n * float(body_z_world[2]) - drone_cfg.linear_damping * vel_w.z
+            tau_w = rot_mat @ np.array([tau_roll_b, tau_pitch_b, tau_yaw_b], dtype=np.float64)
+
+            self._trick_phase_elapsed_s += dt
+            if (
+                self._trick_accumulated_rad >= acro.flip_target_rad
+                or self._trick_phase_elapsed_s >= acro.max_flip_duration_s
+            ):
+                self._trick_phase = "RECOVER"
+                self._trick_phase_elapsed_s = 0.0
+                self._filtered_thrust_n = weight_n
+
+            return np.array(
+                [fx_w, fy_w, fz_w, float(tau_w[0]), float(tau_w[1]), float(tau_w[2])],
+                dtype=np.float64,
+            )
+
+        # Phase 3: Upright leveling & vertical catch recovery
+        self._trick_phase_elapsed_s += dt
+        wrench = self._compute_stabilized_wrench_unlocked(
+            TeleopCommand(vz_mps=acro.recover_vz_mps)
+        )
+        if self._trick_phase_elapsed_s >= acro.recover_duration_s:
+            self._active_trick = None
+            self._trick_phase = "POP"
+            self._trick_phase_elapsed_s = 0.0
+            self._trick_accumulated_rad = 0.0
+        return wrench
 
     def _compute_stabilized_wrench_unlocked(self, command: TeleopCommand) -> np.ndarray:
         """Compute underactuated quadrotor body-axis thrust and attitude torques with inertia.
@@ -235,14 +358,15 @@ class MuJoCoPhysicsEngine:
         """Read current 6-DoF pose and twist directly from MuJoCo `qpos`/`qvel`."""
         qpos = self._data.qpos
         qvel = self._data.qvel
+        qw = float(qpos[3])
+        qx = float(qpos[4])
+        qy = float(qpos[5])
+        qz = float(qpos[6])
+        q_norm = math.sqrt(qw * qw + qx * qx + qy * qy + qz * qz) or 1.0
         pose = Pose3D(
             position=Vector3(x=float(qpos[0]), y=float(qpos[1]), z=float(qpos[2])),
-            orientation=EulerAngles.from_quaternion_wxyz(
-                w=float(qpos[3]),
-                x=float(qpos[4]),
-                y=float(qpos[5]),
-                z=float(qpos[6]),
-            ),
+            orientation=EulerAngles.from_quaternion_wxyz(w=qw, x=qx, y=qy, z=qz),
+            quaternion_wxyz=(qw / q_norm, qx / q_norm, qy / q_norm, qz / q_norm),
         )
         twist = Twist3D(
             linear=Vector3(x=float(qvel[0]), y=float(qvel[1]), z=float(qvel[2])),

@@ -21,7 +21,7 @@ from sim_core.domain.entities import (
     LandingQuality,
     TelemetrySnapshot,
 )
-from sim_core.domain.enums import CameraId, EventType
+from sim_core.domain.enums import AcrobaticTrick, CameraId, EventType, FlightMode
 from sim_core.domain.ports import (
     ArUcoDetectorPort,
     EpisodeRecorderPort,
@@ -210,6 +210,46 @@ class SimulationRuntime:
             self._motors_armed = False
             self._requested_cmd = TeleopCommand.zero()
 
+    def trigger_trick(self, trick: AcrobaticTrick) -> tuple[bool, str]:
+        """Trigger an acrobatic 360-degree maneuver if armed and above safe altitude.
+
+        Args:
+            trick: Requested acrobatic maneuver (`BACKFLIP`, `ROLL_CCW`, or `ROLL_CW`).
+
+        Returns:
+            Tuple of `(accepted, reason)` describing whether the maneuver started.
+        """
+        with self._control_lock:
+            if self._estop_active:
+                return (False, "estop_active")
+            if not self._motors_armed:
+                return (False, "motors_disarmed")
+            if self._battery.is_depleted:
+                return (False, "battery_depleted")
+
+        state = self._physics.read_drone_state()
+        min_alt = self._config.simulation.acrobatics.min_altitude_m
+        if state.pose.position.z < min_alt:
+            return (False, f"altitude_below_{min_alt:.1f}m")
+
+        started = self._physics.trigger_trick(trick)
+        if not started:
+            return (False, "trick_already_active")
+
+        self._recorder.record_event(
+            AuditEvent(
+                sim_time_s=state.sim_time_s,
+                wall_time_ms=_wall_time_ms(),
+                event_type=EventType.TRICK_EXECUTED,
+                message=f"Acrobatic maneuver triggered: {trick.value}.",
+                payload={
+                    "trick": trick.value,
+                    "altitude_m": round(state.pose.position.z, 3),
+                },
+            )
+        )
+        return (True, "ok")
+
     def set_motors_armed(self, armed: bool) -> bool:
         """Arm or disarm UAV propulsion motors.
 
@@ -344,6 +384,8 @@ class SimulationRuntime:
 
         imu = self._physics.read_imu()
         rf = self._physics.read_rangefinder()
+        active_trick = self._physics.read_active_trick()
+        effective_mode = FlightMode.ACRO if active_trick is not None else mode
 
         self._telemetry_seq += 1
         snapshot = TelemetrySnapshot(
@@ -352,7 +394,7 @@ class SimulationRuntime:
             sim_time_s=next_state.sim_time_s,
             wall_time_ms=_wall_time_ms(),
             budget_remaining_s=bat_sample.remaining_s,
-            mode=mode,
+            mode=effective_mode,
             recording=self._recorder.is_recording,
             drone=next_state,
             imu=imu,
@@ -363,6 +405,7 @@ class SimulationRuntime:
             battery=bat_sample,
             last_landing=self._landing_monitor.last_landing,
             performance=self._perf_monitor.snapshot(now_mono),
+            active_trick=active_trick.value if active_trick is not None else None,
         )
 
         self._record_edge_events(snapshot)
@@ -490,13 +533,15 @@ class SimulationRuntime:
                 self._telemetry_seq += 1
                 with self._mailbox_lock:
                     aruco_snapshot = self._latest_aruco
+                active_trick = self._physics.read_active_trick()
+                effective_mode = FlightMode.ACRO if active_trick is not None else mode_out
                 snapshot = TelemetrySnapshot(
                     run_id=run_id,
                     seq=self._telemetry_seq,
                     sim_time_s=next_state.sim_time_s,
                     wall_time_ms=_wall_time_ms(),
                     budget_remaining_s=bat_sample.remaining_s,
-                    mode=mode_out,
+                    mode=effective_mode,
                     recording=self._recorder.is_recording,
                     drone=next_state,
                     imu=imu,
@@ -507,6 +552,7 @@ class SimulationRuntime:
                     battery=bat_sample,
                     last_landing=self._landing_monitor.last_landing,
                     performance=self._perf_monitor.snapshot(now_mono),
+                    active_trick=active_trick.value if active_trick is not None else None,
                 )
                 self._record_edge_events(snapshot)
                 self._recorder.record_sample(snapshot)

@@ -99,6 +99,7 @@ def serialize_telemetry(snapshot: TelemetrySnapshot) -> dict[str, object]:
     """Convert an immutable `TelemetrySnapshot` into a JSON-serializable dictionary."""
     pos = snapshot.drone.pose.position
     ori = snapshot.drone.pose.orientation
+    qw, qx, qy, qz = snapshot.drone.pose.quaternion_wxyz
     lin = snapshot.drone.twist.linear
     ang = snapshot.drone.twist.angular
     acc = snapshot.imu.linear_acceleration
@@ -120,6 +121,10 @@ def serialize_telemetry(snapshot: TelemetrySnapshot) -> dict[str, object]:
             "roll": round(ori.roll, 4),
             "pitch": round(ori.pitch, 4),
             "yaw": round(ori.yaw, 4),
+            "qw": round(qw, 5),
+            "qx": round(qx, 5),
+            "qy": round(qy, 5),
+            "qz": round(qz, 5),
         },
         "velocity": {
             "vx": round(lin.x, 4),
@@ -180,6 +185,7 @@ def serialize_telemetry(snapshot: TelemetrySnapshot) -> dict[str, object]:
             "physics_hz": snapshot.performance.physics_hz,
             "camera_fps": snapshot.performance.camera_fps,
         },
+        "active_trick": snapshot.active_trick,
         "aruco_markers": [
             {
                 "marker_id": det.marker_id,

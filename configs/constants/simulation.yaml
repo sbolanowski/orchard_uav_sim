@@ -58,3 +58,16 @@ landing:
   airborne_altitude_m: 0.35
   touchdown_altitude_m: 0.19
   soft_landing_max_vz_mps: 0.65
+
+acrobatics:
+  min_altitude_m: 1.0
+  pop_duration_s: 0.16
+  pop_thrust_ratio: 1.85
+  flip_rate_radps: 11.5
+  flip_target_rad: 5.55
+  flip_thrust_ratio: 0.12
+  max_flip_duration_s: 0.68
+  recover_duration_s: 0.36
+  recover_vz_mps: 0.45
+  rate_kp: 0.36
+  stabilize_kd: 0.22

@@ -73,6 +73,7 @@ export function FighterJetHud({
   const geofenceClamped = telemetry?.safety.geofence_clamped ?? false;
   const collisionActive = telemetry?.safety.collision_active ?? false;
   const collidedObstacle = telemetry?.safety.collided_obstacle ?? null;
+  const activeTrick = telemetry?.active_trick ?? null;
   const budgetExhausted = telemetry?.safety.budget_exhausted ?? false;
   const battery = telemetry?.battery;
   const batPct = battery?.soc_pct ?? 100;
@@ -545,8 +546,13 @@ export function FighterJetHud({
         </div>
       )}
 
-      {/* Center Alert Banners (Disarmed / E-Stop / Collision / Geofence / Battery) */}
-      {(estopActive || !motorsArmed || collisionActive || geofenceClamped || budgetExhausted) && (
+      {/* Center Alert Banners (Disarmed / E-Stop / Acro / Collision / Geofence / Battery) */}
+      {(estopActive ||
+        !motorsArmed ||
+        activeTrick !== null ||
+        collisionActive ||
+        geofenceClamped ||
+        budgetExhausted) && (
         <div className="pointer-events-none absolute left-1/2 top-20 -translate-x-1/2 space-y-1 text-center font-mono">
           {estopActive && (
             <div className="rounded bg-red-600/90 px-3 py-1 text-xs font-bold tracking-wider text-white shadow">
@@ -561,6 +567,11 @@ export function FighterJetHud({
           {!estopActive && !budgetExhausted && !motorsArmed && (
             <div className="rounded bg-slate-950/85 px-3 py-1 text-xs font-bold tracking-wider text-amber-300 ring-1 ring-amber-400/60 shadow">
               MOTORS DISARMED — PRESS &quot;ARM MOTORS&quot; TO START FLIGHT
+            </div>
+          )}
+          {activeTrick !== null && (
+            <div className="rounded bg-sky-500/90 px-3 py-0.5 text-[11px] font-extrabold tracking-widest text-black shadow">
+              ACRO: {activeTrick.replace("_", " ")}
             </div>
           )}
           {collisionActive && (
@@ -578,7 +589,7 @@ export function FighterJetHud({
 
       {/* Bottom-Left Controls Hint */}
       <div className="pointer-events-none absolute bottom-3 left-3 rounded bg-slate-950/75 px-2.5 py-1 font-mono text-[10px] text-emerald-300/90 ring-1 ring-emerald-500/30">
-        [WASD] Move • [SPACE / R] Climb • [SHIFT / F] Descend • [Q / E] Yaw • [ESC] E-STOP
+        [WASD] Move • [SPACE/R] Climb • [F] Descend • [Q/E] Yaw • [Z/X/C] Acro • [ESC] E-STOP
       </div>
 
       {/* Bottom-Right Downward ArUco Camera Picture-in-Picture (Vector Overlay) */}
