@@ -369,11 +369,21 @@ export function FighterJetHud({
         >
           {altitudeM.toFixed(2)}
         </text>
-        {/* AGL & VSI Digital Readouts */}
-        <text x="682" y="280" fill="#facc15" fontSize="10.5" fontFamily="monospace" fontWeight="700">
+        {/* AGL & VSI Opaque Digital Readout Box (cleanly positioned below altitude tape) */}
+        <rect
+          x="668"
+          y="396"
+          width="90"
+          height="36"
+          rx="3"
+          fill="rgba(2,6,23,0.84)"
+          stroke={hudDim}
+          strokeWidth="1.2"
+        />
+        <text x="675" y="411" fill="#facc15" fontSize="10" fontFamily="monospace" fontWeight="700">
           AGL {aglM.toFixed(2)}m
         </text>
-        <text x="682" y="295" fill={hudColor} fontSize="10.5" fontFamily="monospace">
+        <text x="675" y="426" fill={hudColor} fontSize="10" fontFamily="monospace" fontWeight="600">
           VSI {vz >= 0 ? "+" : ""}
           {vz.toFixed(2)}
         </text>
