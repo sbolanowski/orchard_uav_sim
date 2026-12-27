@@ -3,12 +3,16 @@
 import { AirspeedTape } from "@/components/pfd/AirspeedTape";
 import { AltitudeTape } from "@/components/pfd/AltitudeTape";
 import { AttitudeIndicator } from "@/components/pfd/AttitudeIndicator";
+import { HeadingTape } from "@/components/pfd/HeadingTape";
 import { VerticalSpeedTape } from "@/components/pfd/VerticalSpeedTape";
+import { computeHomeNavigation, normalizeHeadingDeg } from "@/lib/avionics";
 import { RAD_TO_DEG } from "@/lib/constants";
 import type { TelemetryFrame } from "@/lib/contracts";
 
 interface PrimaryFlightDisplayProps {
   telemetry: TelemetryFrame | null;
+  padCenter?: [number, number, number];
+  padToleranceM?: number;
 }
 
 const PFD_CENTER_X = 186;
@@ -16,11 +20,26 @@ const PFD_CENTER_Y = 126;
 
 /**
  * Symmetrical Airbus-style Primary Flight Display orchestrating AirspeedTape,
- * centered rounded-rect AttitudeIndicator, AltitudeTape, and VerticalSpeedTape.
+ * centered rounded-rect AttitudeIndicator, HeadingTape with pad marker,
+ * AltitudeTape, and VerticalSpeedTape.
  */
-export function PrimaryFlightDisplay({ telemetry }: PrimaryFlightDisplayProps) {
+export function PrimaryFlightDisplay({
+  telemetry,
+  padCenter = [0, 0, 0],
+  padToleranceM = 0.55,
+}: PrimaryFlightDisplayProps) {
   const rollDeg = (telemetry?.pose.roll ?? 0) * RAD_TO_DEG;
   const pitchDeg = (telemetry?.pose.pitch ?? 0) * RAD_TO_DEG;
+  const yawRad = telemetry?.pose.yaw ?? 0;
+  const headingDeg = normalizeHeadingDeg(yawRad);
+  const homeNav = computeHomeNavigation(
+    telemetry?.pose.x ?? 0,
+    telemetry?.pose.y ?? 0,
+    yawRad,
+    padCenter[0],
+    padCenter[1],
+    padToleranceM
+  );
   const gs = Math.hypot(telemetry?.velocity.vx ?? 0, telemetry?.velocity.vy ?? 0);
   const alt = telemetry?.pose.z ?? 0;
   const agl = telemetry?.rangefinder.distance_m ?? 0;
@@ -40,11 +59,12 @@ export function PrimaryFlightDisplay({ telemetry }: PrimaryFlightDisplayProps) {
           Primary Flight Display
         </span>
         <span className="text-emerald-300/65">
-          R {rollDeg.toFixed(1)}° • P {pitchDeg.toFixed(1)}°
+          R {rollDeg.toFixed(1)}° • P {pitchDeg.toFixed(1)}° • H{" "}
+          {String(Math.round(headingDeg) % 360).padStart(3, "0")}°
         </span>
       </div>
 
-      <svg viewBox="0 0 400 264" className="w-full select-none bg-black">
+      <svg viewBox="0 0 400 282" className="w-full select-none bg-black">
         <AirspeedTape cy={PFD_CENTER_Y} groundSpeedMps={gs} />
         <AttitudeIndicator
           cx={PFD_CENTER_X}
@@ -54,6 +74,13 @@ export function PrimaryFlightDisplay({ telemetry }: PrimaryFlightDisplayProps) {
           fdX={fdX}
           fdY={fdY}
           slipPx={slipPx}
+        />
+        <HeadingTape
+          cx={PFD_CENTER_X}
+          headingDeg={headingDeg}
+          padBearingDeg={homeNav.bearingDeg}
+          padRelativeDeg={homeNav.relativeDeg}
+          isOverPad={homeNav.isOverPad}
         />
         <AltitudeTape cy={PFD_CENTER_Y} altitudeM={alt} aglM={agl} />
         <VerticalSpeedTape cy={PFD_CENTER_Y} vsiMps={vsi} />

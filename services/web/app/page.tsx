@@ -95,7 +95,11 @@ export default function CockpitPage() {
             </div>
 
             <div className="col-span-12 flex min-h-0 flex-col gap-2.5 overflow-hidden lg:col-span-4">
-              <PrimaryFlightDisplay telemetry={activeTelemetry} />
+              <PrimaryFlightDisplay
+                telemetry={activeTelemetry}
+                padCenter={live.config?.landing_pad.center_m}
+                padToleranceM={live.config?.landing_pad.landing_tolerance_radius_m}
+              />
               <CompactFlightDeck
                 config={live.config}
                 telemetry={activeTelemetry}
@@ -121,7 +125,11 @@ export default function CockpitPage() {
             </div>
 
             <div className="col-span-12 flex min-h-0 flex-col gap-2.5 overflow-hidden lg:col-span-3">
-              <PrimaryFlightDisplay telemetry={activeTelemetry} />
+              <PrimaryFlightDisplay
+                telemetry={activeTelemetry}
+                padCenter={live.config?.landing_pad.center_m}
+                padToleranceM={live.config?.landing_pad.landing_tolerance_radius_m}
+              />
               <CompactFlightDeck
                 config={live.config}
                 telemetry={activeTelemetry}
