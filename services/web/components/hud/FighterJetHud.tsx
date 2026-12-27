@@ -464,21 +464,38 @@ export function FighterJetHud({
         >
           {altitudeM.toFixed(2)}
         </text>
-        {/* AGL & VSI Opaque Digital Readout Box (cleanly positioned below altitude tape) */}
+        {/* AGL & VSI Opaque Digital Readout Bar (bottom-center, completely clear of PiP & tapes) */}
         <rect
-          x="668"
-          y="396"
-          width="90"
-          height="36"
+          x="312"
+          y="424"
+          width="176"
+          height="22"
           rx="3"
           fill="rgba(2,6,23,0.84)"
           stroke={hudDim}
           strokeWidth="1.2"
         />
-        <text x="675" y="411" fill="#facc15" fontSize="10" fontFamily="monospace" fontWeight="700">
+        <text
+          x="356"
+          y="438.5"
+          textAnchor="middle"
+          fill="#facc15"
+          fontSize="10"
+          fontFamily="monospace"
+          fontWeight="700"
+        >
           AGL {aglM.toFixed(2)}m
         </text>
-        <text x="675" y="426" fill={hudColor} fontSize="10" fontFamily="monospace" fontWeight="600">
+        <line x1="402" y1="428" x2="402" y2="442" stroke={hudDim} strokeWidth="1" />
+        <text
+          x="445"
+          y="438.5"
+          textAnchor="middle"
+          fill={hudColor}
+          fontSize="10"
+          fontFamily="monospace"
+          fontWeight="600"
+        >
           VSI {vz >= 0 ? "+" : ""}
           {vz.toFixed(2)}
         </text>
