@@ -202,6 +202,8 @@ class SafetyStatus:
         deadman_expired: True when teleop input timed out and fell back to zero hover.
         budget_exhausted: True when simulated flight battery reached 0% (60 s budget depleted).
         motors_armed: True when propulsion motors are armed and permitted to spin/move.
+        collision_active: True when the UAV collider is actively contacting a scene obstacle.
+        collided_obstacle: Identifier of the contacted obstacle (e.g. `tree_01`), or None.
     """
 
     estop_active: bool
@@ -209,6 +211,8 @@ class SafetyStatus:
     deadman_expired: bool
     budget_exhausted: bool
     motors_armed: bool = False
+    collision_active: bool = False
+    collided_obstacle: str | None = None
 
 
 @dataclass(frozen=True)

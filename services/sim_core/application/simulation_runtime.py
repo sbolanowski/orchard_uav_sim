@@ -24,7 +24,7 @@ from sim_core.domain.ports import (
     EpisodeRecorderPort,
     PhysicsEnginePort,
 )
-from sim_core.domain.value_objects import ArUcoDetection, TeleopCommand
+from sim_core.domain.value_objects import ArUcoDetection, SafetyStatus, TeleopCommand
 
 
 def _utc_now_iso() -> str:
@@ -100,6 +100,7 @@ class SimulationRuntime:
         self._camera_seq: int = 0
         self._latest_aruco: tuple[ArUcoDetection, ...] = ()
         self._prev_geofence_clamped: bool = False
+        self._prev_collided_obstacle: str | None = None
         self._prev_aruco_locked: bool = False
         self._prev_battery_low: bool = False
         self._prev_battery_depleted: bool = False
@@ -133,6 +134,7 @@ class SimulationRuntime:
             estop_active=self._estop_active,
             flight_time_s=elapsed_battery_s,
             motors_armed=self._motors_armed,
+            collided_obstacle=self._physics.read_obstacle_collision(),
         )
         bat_sample = self._battery.read()
         snapshot = TelemetrySnapshot(
@@ -303,6 +305,17 @@ class SimulationRuntime:
 
         propulsion_off = safety.estop_active or not safety.motors_armed or self._battery.is_depleted
         next_state = self._physics.step(command=safe_cmd, estop_active=propulsion_off)
+        collided_obstacle = self._physics.read_obstacle_collision()
+        if collided_obstacle is not None:
+            safety = SafetyStatus(
+                estop_active=safety.estop_active,
+                geofence_clamped=safety.geofence_clamped,
+                deadman_expired=safety.deadman_expired,
+                budget_exhausted=safety.budget_exhausted,
+                motors_armed=safety.motors_armed,
+                collision_active=True,
+                collided_obstacle=collided_obstacle,
+            )
         step_dt = max(0.0, next_state.sim_time_s - prev_state.sim_time_s)
         bat_sample = self._battery.step(
             dt_s=step_dt,
@@ -439,6 +452,17 @@ class SimulationRuntime:
             ):
                 imu = self._physics.read_imu()
                 rf = self._physics.read_rangefinder()
+                collided_obstacle = self._physics.read_obstacle_collision()
+                if collided_obstacle is not None:
+                    safety_out = SafetyStatus(
+                        estop_active=safety_out.estop_active,
+                        geofence_clamped=safety_out.geofence_clamped,
+                        deadman_expired=safety_out.deadman_expired,
+                        budget_exhausted=safety_out.budget_exhausted,
+                        motors_armed=safety_out.motors_armed,
+                        collision_active=True,
+                        collided_obstacle=collided_obstacle,
+                    )
                 self._telemetry_seq += 1
                 with self._mailbox_lock:
                     aruco_snapshot = self._latest_aruco
@@ -508,6 +532,7 @@ class SimulationRuntime:
             self._telemetry_seq = 0
             self._camera_seq = 0
             self._prev_geofence_clamped = False
+            self._prev_collided_obstacle = None
             self._prev_aruco_locked = False
             self._prev_battery_low = False
             self._prev_battery_depleted = False
@@ -631,6 +656,24 @@ class SimulationRuntime:
                 )
             )
         self._prev_geofence_clamped = snapshot.safety.geofence_clamped
+
+        collided = snapshot.safety.collided_obstacle
+        if collided is not None and collided != self._prev_collided_obstacle:
+            self._recorder.record_event(
+                AuditEvent(
+                    sim_time_s=snapshot.sim_time_s,
+                    wall_time_ms=snapshot.wall_time_ms,
+                    event_type=EventType.COLLISION,
+                    message=f"UAV collider contacted obstacle '{collided}'.",
+                    payload={
+                        "obstacle_id": collided,
+                        "x": round(snapshot.drone.pose.position.x, 3),
+                        "y": round(snapshot.drone.pose.position.y, 3),
+                        "z": round(snapshot.drone.pose.position.z, 3),
+                    },
+                )
+            )
+        self._prev_collided_obstacle = collided
 
         aruco_locked = len(snapshot.aruco_detections) > 0
         if aruco_locked and not self._prev_aruco_locked:

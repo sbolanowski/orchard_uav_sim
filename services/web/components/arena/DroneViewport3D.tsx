@@ -317,17 +317,20 @@ export function DroneViewport3D({
     padMesh.position.set(0, padThick / 2, 0);
     scene.add(padMesh);
 
-    // Geofence wireframe cube
+    // Geofence wireframe cube (flashes red on boundary clamp)
+    let gfLineMat: THREE.LineBasicMaterial | null = null;
     const gf = config?.geofence;
     if (gf) {
       const gfW = gf.max_x_m - gf.min_x_m;
       const gfH = gf.max_z_m - gf.min_z_m;
       const gfD = gf.max_y_m - gf.min_y_m;
       const gfEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(gfW, gfH, gfD));
-      const gfLines = new THREE.LineSegments(
-        gfEdges,
-        new THREE.LineBasicMaterial({ color: "#38bdf8", transparent: true, opacity: 0.24 })
-      );
+      gfLineMat = new THREE.LineBasicMaterial({
+        color: "#38bdf8",
+        transparent: true,
+        opacity: 0.24,
+      });
+      const gfLines = new THREE.LineSegments(gfEdges, gfLineMat);
       gfLines.position.set(
         (gf.min_x_m + gf.max_x_m) / 2,
         (gf.min_z_m + gf.max_z_m) / 2,
@@ -336,9 +339,16 @@ export function DroneViewport3D({
       scene.add(gfLines);
     }
 
-    // Realistic procedural citrus trees synchronized from backend YAML config
+    // Realistic procedural citrus trees + collision highlight cylinders
     const trees = config?.orchard?.phase0_trees ?? [];
     const lemonRadiusM = config?.orchard?.lemon_radius_m ?? 0.055;
+    const treeAlertMeshes = new Map<string, THREE.Mesh>();
+    const treeAlertMat = new THREE.MeshBasicMaterial({
+      color: "#ef4444",
+      wireframe: true,
+      transparent: true,
+      opacity: 0.72,
+    });
     const treeMaterials = {
       soil: new THREE.MeshStandardMaterial({ color: "#4a3321", roughness: 0.95 }),
       barkDark: new THREE.MeshStandardMaterial({ color: "#3f2818", roughness: 0.92 }),
@@ -357,6 +367,16 @@ export function DroneViewport3D({
     };
     trees.forEach((treeCfg) => {
       scene.add(buildCitrusTreeMesh(treeCfg, lemonRadiusM, treeMaterials));
+      const alertRadius = treeCfg.canopy_radius_m * 0.96;
+      const alertHeight = treeCfg.trunk_height_m + treeCfg.canopy_radius_m * 1.28;
+      const alertMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(alertRadius, alertRadius, alertHeight, 16, 1, true),
+        treeAlertMat
+      );
+      alertMesh.position.copy(enuToThree(treeCfg.x_m, treeCfg.y_m, alertHeight * 0.5));
+      alertMesh.visible = false;
+      scene.add(alertMesh);
+      treeAlertMeshes.set(treeCfg.tree_id, alertMesh);
     });
 
     // Articulated Quadrotor assembly
@@ -504,6 +524,21 @@ export function DroneViewport3D({
         const ringScale = 1 + Math.min(0.6, Math.max(0, latest.pose.z - 0.15) * 0.12);
         dropRing.scale.set(ringScale, ringScale, 1);
 
+        // Highlight geofence wireframe & contacted tree cylinder in red
+        if (gfLineMat) {
+          if (latest.safety.geofence_clamped) {
+            gfLineMat.color.set("#ef4444");
+            gfLineMat.opacity = 0.78;
+          } else {
+            gfLineMat.color.set("#38bdf8");
+            gfLineMat.opacity = 0.24;
+          }
+        }
+        const collidedId = latest.safety.collided_obstacle;
+        treeAlertMeshes.forEach((mesh, treeId) => {
+          mesh.visible = collidedId === treeId;
+        });
+
         if (cameraModeRef.current === "follow") {
           const desired = pos
             .clone()
@@ -546,6 +581,8 @@ export function DroneViewport3D({
       dropLineMaterial.dispose();
       dropRingGeometry.dispose();
       dropRingMaterial.dispose();
+      gfLineMat?.dispose();
+      treeAlertMat.dispose();
       renderer.dispose();
     };
   }, [config]);
@@ -594,6 +631,23 @@ export function DroneViewport3D({
       </div>
       <div className="relative min-h-0 flex-1">
         <div ref={containerRef} className="h-full w-full cursor-grab active:cursor-grabbing" />
+        {(telemetry?.safety.collision_active || telemetry?.safety.geofence_clamped) && (
+          <div className="pointer-events-none absolute left-1/2 top-3 z-10 flex -translate-x-1/2 items-center gap-2">
+            {telemetry.safety.collision_active && (
+              <span className="rounded bg-red-600/90 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-white shadow">
+                COLLISION
+                {telemetry.safety.collided_obstacle
+                  ? `: ${telemetry.safety.collided_obstacle.toUpperCase()}`
+                  : ""}
+              </span>
+            )}
+            {telemetry.safety.geofence_clamped && (
+              <span className="rounded bg-amber-500/90 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-black shadow">
+                GEOFENCE CLAMP
+              </span>
+            )}
+          </div>
+        )}
         {showCameraPipControls && (
           <DigitalTwinCamPip cameras={cameras} expectedMarkerIds={expectedMarkerIds} />
         )}

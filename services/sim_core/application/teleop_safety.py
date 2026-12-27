@@ -44,6 +44,7 @@ class TeleopSafetyController:
         estop_active: bool,
         flight_time_s: float | None = None,
         motors_armed: bool = True,
+        collided_obstacle: str | None = None,
     ) -> tuple[TeleopCommand, SafetyStatus, FlightMode]:
         """Compute the safe body-frame command, safety status flags, and active flight mode.
 
@@ -63,6 +64,8 @@ class TeleopSafetyController:
         effective_flight_s = state.sim_time_s if flight_time_s is None else flight_time_s
         budget_exhausted = effective_flight_s >= self._timing.autonomy_budget_s
 
+        collision_active = collided_obstacle is not None
+
         if estop_active:
             return (
                 TeleopCommand.zero(),
@@ -72,6 +75,8 @@ class TeleopSafetyController:
                     deadman_expired=False,
                     budget_exhausted=budget_exhausted,
                     motors_armed=False,
+                    collision_active=collision_active,
+                    collided_obstacle=collided_obstacle,
                 ),
                 FlightMode.ESTOP,
             )
@@ -85,6 +90,8 @@ class TeleopSafetyController:
                     deadman_expired=False,
                     budget_exhausted=budget_exhausted,
                     motors_armed=False,
+                    collision_active=collision_active,
+                    collided_obstacle=collided_obstacle,
                 ),
                 FlightMode.DISARMED,
             )
@@ -143,6 +150,8 @@ class TeleopSafetyController:
             deadman_expired=deadman_expired,
             budget_exhausted=budget_exhausted,
             motors_armed=True,
+            collision_active=collision_active,
+            collided_obstacle=collided_obstacle,
         )
         return (safe_cmd, status, mode)
 

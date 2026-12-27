@@ -23,6 +23,7 @@ from sim_core.domain import (
     EpisodeMetadata,
     EpisodeSummary,
     EulerAngles,
+    EventType,
     FlightMode,
     ImuSample,
     Pose3D,
@@ -43,6 +44,7 @@ class FakePhysicsEngine:
         self._time = 0.0
         self._pos = Vector3(0.0, 0.0, 0.12)
         self._vel = Vector3(0.0, 0.0, 0.0)
+        self.collided_obstacle: str | None = None
         self.closed = False
 
     def reset(self, seed: int) -> DroneState:
@@ -86,6 +88,10 @@ class FakePhysicsEngine:
     def read_rangefinder(self) -> RangefinderSample:
         """Return altitude as rangefinder reading."""
         return RangefinderSample(distance_m=self._pos.z, valid=True)
+
+    def read_obstacle_collision(self) -> str | None:
+        """Return currently simulated obstacle contact ID."""
+        return self.collided_obstacle
 
     def render_camera_rgb(self, camera_id: CameraId) -> tuple[bytes, int, int]:
         """Return tiny synthetic RGB payload."""
@@ -376,6 +382,34 @@ def test_battery_sensor_model_discharges_over_60s_and_flags_warnings() -> None:
     assert empty.remaining_s == pytest.approx(0.0)
     assert empty.critical
     assert battery.is_depleted
+
+
+def test_runtime_records_edge_triggered_collision_events() -> None:
+    """Obstacle contact populates safety flags and logs one COLLISION event per contact edge."""
+    config = load_app_config()
+    physics = FakePhysicsEngine()
+    detector = FakeArUcoDetector()
+    store = FakeEpisodeStore()
+
+    runtime = SimulationRuntime(config=config, physics=physics, detector=detector, recorder=store)
+    runtime.set_recording(True)
+    runtime.set_motors_armed(True)
+
+    physics.collided_obstacle = "tree_01"
+    snap1 = runtime.step_once_sync(now_monotonic_s=50.0)
+    snap2 = runtime.step_once_sync(now_monotonic_s=50.05)
+    assert snap1.safety.collision_active
+    assert snap1.safety.collided_obstacle == "tree_01"
+    assert snap2.safety.collision_active
+
+    physics.collided_obstacle = None
+    snap3 = runtime.step_once_sync(now_monotonic_s=50.1)
+    assert not snap3.safety.collision_active
+    assert snap3.safety.collided_obstacle is None
+
+    collision_events = [ev for ev in store.events if ev.event_type is EventType.COLLISION]
+    assert len(collision_events) == 1
+    assert collision_events[0].payload["obstacle_id"] == "tree_01"
 
 
 def test_application_layer_has_zero_framework_imports() -> None:

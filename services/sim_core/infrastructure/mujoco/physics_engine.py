@@ -19,6 +19,8 @@ from sim_core.infrastructure.mujoco.world_builder import build_phase0_mjcf_xml
 from sim_core.infrastructure.vision.aruco_pad import generate_aruco_pad_texture
 
 _DRONE_BODY_NAME: Final[str] = "drone"
+_DRONE_COLLIDER_GEOM_NAME: Final[str] = "drone_collider"
+_COLLIDER_SUFFIX: Final[str] = "_collider"
 _IMU_ACCEL_SENSOR_NAME: Final[str] = "imu_accel"
 _IMU_GYRO_SENSOR_NAME: Final[str] = "imu_gyro"
 _MUJOCO_RANGEFINDER_NO_HIT: Final[float] = 0.0
@@ -77,6 +79,22 @@ class MuJoCoPhysicsEngine:
                 config.sensors.rangefinder.sensor_name,
             )
         )
+        self._drone_collider_geom_id = int(
+            mujoco.mj_name2id(
+                self._model,
+                mujoco.mjtObj.mjOBJ_GEOM,
+                _DRONE_COLLIDER_GEOM_NAME,
+            )
+        )
+        self._obstacle_geom_map: dict[int, str] = {}
+        for geom_id in range(self._model.ngeom):
+            geom_name = mujoco.mj_id2name(self._model, mujoco.mjtObj.mjOBJ_GEOM, geom_id)
+            if (
+                geom_name
+                and geom_name != _DRONE_COLLIDER_GEOM_NAME
+                and geom_name.endswith(_COLLIDER_SUFFIX)
+            ):
+                self._obstacle_geom_map[geom_id] = geom_name[: -len(_COLLIDER_SUFFIX)]
 
         self._front_renderer: mujoco.Renderer | None = None
         self._downward_renderer: mujoco.Renderer | None = None
@@ -275,6 +293,21 @@ class MuJoCoPhysicsEngine:
         valid = rf_cfg.min_range_m <= raw_dist <= rf_cfg.max_range_m
         clamped = max(0.0, min(rf_cfg.max_range_m, raw_dist))
         return RangefinderSample(distance_m=clamped, valid=valid)
+
+    def read_obstacle_collision(self) -> str | None:
+        """Inspect active MuJoCo contacts and return collided obstacle ID, if any."""
+        if self._drone_collider_geom_id < 0 or not self._obstacle_geom_map:
+            return None
+        with self._state_lock:
+            for idx in range(int(self._data.ncon)):
+                contact = self._data.contact[idx]
+                g1 = int(contact.geom1)
+                g2 = int(contact.geom2)
+                if g1 == self._drone_collider_geom_id and g2 in self._obstacle_geom_map:
+                    return self._obstacle_geom_map[g2]
+                if g2 == self._drone_collider_geom_id and g1 in self._obstacle_geom_map:
+                    return self._obstacle_geom_map[g1]
+        return None
 
     def _ensure_renderers_unlocked(self) -> None:
         """Lazily construct low-overhead offscreen renderers (no reflections/shadows/haze)."""

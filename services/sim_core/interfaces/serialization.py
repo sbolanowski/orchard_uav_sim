@@ -153,6 +153,8 @@ def serialize_telemetry(snapshot: TelemetrySnapshot) -> dict[str, object]:
             "deadman_expired": snapshot.safety.deadman_expired,
             "budget_exhausted": snapshot.safety.budget_exhausted,
             "motors_armed": snapshot.safety.motors_armed,
+            "collision_active": snapshot.safety.collision_active,
+            "collided_obstacle": snapshot.safety.collided_obstacle,
         },
         "battery": {
             "soc_pct": snapshot.battery.soc_pct,

@@ -95,6 +95,8 @@ class SafetySchema(BaseModel):
     deadman_expired: bool
     budget_exhausted: bool
     motors_armed: bool
+    collision_active: bool = False
+    collided_obstacle: str | None = None
 
 
 class BatterySchema(BaseModel):

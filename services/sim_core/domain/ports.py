@@ -55,6 +55,10 @@ class PhysicsEnginePort(Protocol):
         """Read the latest downward 1D rangefinder distance sample."""
         ...
 
+    def read_obstacle_collision(self) -> str | None:
+        """Return the obstacle ID currently contacting the UAV collider, or None."""
+        ...
+
     def render_camera_rgb(self, camera_id: CameraId) -> tuple[bytes, int, int]:
         """Render an uncompressed RGB24 byte buffer from the requested camera.
 

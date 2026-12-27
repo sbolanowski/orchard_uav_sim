@@ -71,6 +71,8 @@ export function FighterJetHud({
   const estopActive = telemetry?.safety.estop_active ?? false;
   const motorsArmed = telemetry?.safety.motors_armed ?? false;
   const geofenceClamped = telemetry?.safety.geofence_clamped ?? false;
+  const collisionActive = telemetry?.safety.collision_active ?? false;
+  const collidedObstacle = telemetry?.safety.collided_obstacle ?? null;
   const budgetExhausted = telemetry?.safety.budget_exhausted ?? false;
   const battery = telemetry?.battery;
   const batPct = battery?.soc_pct ?? 100;
@@ -103,7 +105,15 @@ export function FighterJetHud({
   const fpmDy = Math.max(-55, Math.min(55, -vz * 18));
 
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-xl border border-emerald-300/30 bg-black select-none">
+    <div
+      className={`relative h-full w-full overflow-hidden rounded-xl border bg-black select-none transition-colors ${
+        collisionActive
+          ? "border-red-500 shadow-[inset_0_0_24px_rgba(239,68,68,0.4)]"
+          : geofenceClamped
+            ? "border-amber-400"
+            : "border-emerald-300/30"
+      }`}
+    >
       {/* Live Front FPV Camera Backdrop */}
       {cameras ? (
         <img
@@ -535,22 +545,27 @@ export function FighterJetHud({
         </div>
       )}
 
-      {/* Center Alert Banners (Disarmed / E-Stop / Geofence / Battery) */}
-      {(estopActive || !motorsArmed || geofenceClamped || budgetExhausted) && (
+      {/* Center Alert Banners (Disarmed / E-Stop / Collision / Geofence / Battery) */}
+      {(estopActive || !motorsArmed || collisionActive || geofenceClamped || budgetExhausted) && (
         <div className="pointer-events-none absolute left-1/2 top-20 -translate-x-1/2 space-y-1 text-center font-mono">
           {estopActive && (
             <div className="rounded bg-red-600/90 px-3 py-1 text-xs font-bold tracking-wider text-white shadow">
-              EMERGENCY STOP ENGAGED — CLICK RST TO RE-ARM
+              EMERGENCY STOP ENGAGED — CLICK RESET TO RE-ARM
             </div>
           )}
           {!estopActive && budgetExhausted && (
             <div className="rounded bg-red-600/90 px-3 py-1 text-xs font-bold tracking-wider text-white shadow">
-              BATTERY DEPLETED (0%) — CLICK RST TO RECHARGE
+              BATTERY DEPLETED (0%) — CLICK RESET TO RECHARGE
             </div>
           )}
           {!estopActive && !budgetExhausted && !motorsArmed && (
             <div className="rounded bg-slate-950/85 px-3 py-1 text-xs font-bold tracking-wider text-amber-300 ring-1 ring-amber-400/60 shadow">
               MOTORS DISARMED — PRESS &quot;ARM MOTORS&quot; TO START FLIGHT
+            </div>
+          )}
+          {collisionActive && (
+            <div className="rounded bg-red-600/90 px-3 py-0.5 text-[11px] font-bold tracking-wider text-white shadow">
+              OBSTACLE COLLISION{collidedObstacle ? ` — ${collidedObstacle.toUpperCase()}` : ""}
             </div>
           )}
           {geofenceClamped && (

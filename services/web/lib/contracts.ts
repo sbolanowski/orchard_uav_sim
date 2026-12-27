@@ -125,6 +125,8 @@ export interface SafetyFlags {
   deadman_expired: boolean;
   budget_exhausted: boolean;
   motors_armed: boolean;
+  collision_active: boolean;
+  collided_obstacle: string | null;
 }
 
 export interface BatteryData {
@@ -309,6 +311,8 @@ export function replayRowToTelemetryFrame(
       deadman_expired: false,
       budget_exhausted: row.budget_remaining_s <= 0,
       motors_armed: row.motors_armed ?? true,
+      collision_active: false,
+      collided_obstacle: null,
     },
     battery: {
       soc_pct: row.battery_soc_pct ?? Math.max(0, Math.min(100, (row.budget_remaining_s / 60) * 100)),
