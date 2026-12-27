@@ -85,6 +85,8 @@ export default function CockpitPage() {
                 cameras={live.cameras}
                 telemetry={activeTelemetry}
                 expectedMarkerIds={expectedMarkers}
+                padCenter={live.config?.landing_pad.center_m}
+                padToleranceM={live.config?.landing_pad.landing_tolerance_radius_m}
                 latencyMs={teleop.latencyMs}
                 wsTeleopConnected={teleop.wsConnected}
                 showDownwardPip={showDownwardPip}

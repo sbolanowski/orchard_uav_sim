@@ -1,6 +1,7 @@
 "use client";
 
 import { ArUcoCameraView } from "@/components/cameras/ArUcoCameraView";
+import { computeHomeNavigation, normalizeHeadingDeg } from "@/lib/avionics";
 import { FULL_CIRCLE_DEG, HUD_CONSTANTS, RAD_TO_DEG } from "@/lib/constants";
 import type { CameraBundle, TelemetryFrame } from "@/lib/contracts";
 
@@ -8,6 +9,8 @@ interface FighterJetHudProps {
   cameras: CameraBundle | null;
   telemetry: TelemetryFrame | null;
   expectedMarkerIds: number[];
+  padCenter?: [number, number, number];
+  padToleranceM?: number;
   latencyMs: number | null;
   wsTeleopConnected: boolean;
   showDownwardPip: boolean;
@@ -21,12 +24,7 @@ const CARDINAL_LABELS: Record<number, string> = {
   270: "W",
 };
 
-/** Normalize any yaw angle in degrees into `[0, 360)`. */
-function normalizeHeadingDeg(yawRad: number): number {
-  // World ENU yaw=0 faces East (+X); aviation heading 0° = North (+Y), clockwise
-  const raw = 90 - yawRad * RAD_TO_DEG;
-  return ((raw % FULL_CIRCLE_DEG) + FULL_CIRCLE_DEG) % FULL_CIRCLE_DEG;
-}
+const COMPASS_HALF_SPAN_DEG = 56;
 
 /**
  * Full-stage Fighter-Jet FPV Head-Up Display overlaid over the live Front Camera stream.
@@ -37,6 +35,8 @@ export function FighterJetHud({
   cameras,
   telemetry,
   expectedMarkerIds,
+  padCenter = [0, 0, 0],
+  padToleranceM = 0.55,
   latencyMs,
   wsTeleopConnected,
   showDownwardPip,
@@ -44,7 +44,22 @@ export function FighterJetHud({
 }: FighterJetHudProps) {
   const rollDeg = (telemetry?.pose.roll ?? 0) * RAD_TO_DEG;
   const pitchDeg = (telemetry?.pose.pitch ?? 0) * RAD_TO_DEG;
-  const headingDeg = normalizeHeadingDeg(telemetry?.pose.yaw ?? 0);
+  const yawRad = telemetry?.pose.yaw ?? 0;
+  const headingDeg = normalizeHeadingDeg(yawRad);
+  const homeNav = computeHomeNavigation(
+    telemetry?.pose.x ?? 0,
+    telemetry?.pose.y ?? 0,
+    yawRad,
+    padCenter[0],
+    padCenter[1],
+    padToleranceM
+  );
+  const homeClampedRelDeg = Math.max(
+    -COMPASS_HALF_SPAN_DEG,
+    Math.min(COMPASS_HALF_SPAN_DEG, homeNav.relativeDeg)
+  );
+  const homeMarkerX = 400 + homeClampedRelDeg * HUD_CONSTANTS.compassPxPerDeg;
+  const homeOffScale = Math.abs(homeNav.relativeDeg) > COMPASS_HALF_SPAN_DEG;
   const vx = telemetry?.velocity.vx ?? 0;
   const vy = telemetry?.velocity.vy ?? 0;
   const vz = telemetry?.velocity.vz ?? 0;
@@ -170,6 +185,29 @@ export function FighterJetHud({
               </g>
             );
           })}
+
+          {/* HOME Pad Bearing Diamond on Compass Tape */}
+          {!homeNav.isOverPad && (
+            <g transform={`translate(${homeMarkerX.toFixed(1)}, 48)`}>
+              <polygon
+                points="0,-9 5,-3 0,3 -5,-3"
+                fill={homeOffScale ? "rgba(250,204,21,0.35)" : "#facc15"}
+                stroke="#facc15"
+                strokeWidth="1.4"
+              />
+              <text
+                x="0"
+                y="-13"
+                textAnchor="middle"
+                fill="#facc15"
+                fontSize="8.5"
+                fontFamily="monospace"
+                fontWeight="700"
+              >
+                H
+              </text>
+            </g>
+          )}
         </g>
         {/* Heading Caret & Box */}
         <polygon points="400,50 395,58 405,58" fill={hudColor} />
@@ -297,6 +335,29 @@ export function FighterJetHud({
               </g>
             );
           })}
+
+          {/* HOME Pad Bearing Diamond on Compass Tape */}
+          {!homeNav.isOverPad && (
+            <g transform={`translate(${homeMarkerX.toFixed(1)}, 48)`}>
+              <polygon
+                points="0,-9 5,-3 0,3 -5,-3"
+                fill={homeOffScale ? "rgba(250,204,21,0.35)" : "#facc15"}
+                stroke="#facc15"
+                strokeWidth="1.4"
+              />
+              <text
+                x="0"
+                y="-13"
+                textAnchor="middle"
+                fill="#facc15"
+                fontSize="8.5"
+                fontFamily="monospace"
+                fontWeight="700"
+              >
+                H
+              </text>
+            </g>
+          )}
         </g>
         <text x="86" y="102" textAnchor="middle" fill={hudColor} fontSize="10" fontFamily="monospace">
           GS m/s
@@ -344,6 +405,29 @@ export function FighterJetHud({
               </g>
             );
           })}
+
+          {/* HOME Pad Bearing Diamond on Compass Tape */}
+          {!homeNav.isOverPad && (
+            <g transform={`translate(${homeMarkerX.toFixed(1)}, 48)`}>
+              <polygon
+                points="0,-9 5,-3 0,3 -5,-3"
+                fill={homeOffScale ? "rgba(250,204,21,0.35)" : "#facc15"}
+                stroke="#facc15"
+                strokeWidth="1.4"
+              />
+              <text
+                x="0"
+                y="-13"
+                textAnchor="middle"
+                fill="#facc15"
+                fontSize="8.5"
+                fontFamily="monospace"
+                fontWeight="700"
+              >
+                H
+              </text>
+            </g>
+          )}
         </g>
         <text x="716" y="102" textAnchor="middle" fill={hudColor} fontSize="10" fontFamily="monospace">
           ALT m
@@ -423,14 +507,31 @@ export function FighterJetHud({
         </div>
       </div>
 
-      {/* Top-Right RGB ENU Position Readout (X=Red, Y=Green, Z=Blue) */}
+      {/* Top-Right RGB ENU Position & HOME Pad Distance Readout */}
       {telemetry && (
-        <div className="pointer-events-none absolute right-3 top-3 flex items-center gap-2 rounded bg-black/80 px-2.5 py-1 text-[10.5px] font-bold ring-1 ring-emerald-300/30">
-          <span className="text-emerald-300/60">POS</span>
-          <span className="text-red-400">X {telemetry.pose.x.toFixed(2)}</span>
-          <span className="text-emerald-400">Y {telemetry.pose.y.toFixed(2)}</span>
-          <span className="text-sky-400">Z {telemetry.pose.z.toFixed(2)}</span>
-          <span className="text-emerald-300/50">m</span>
+        <div className="pointer-events-none absolute right-3 top-3 flex flex-col items-end gap-1">
+          <div className="flex items-center gap-2 rounded bg-black/80 px-2.5 py-1 text-[10.5px] font-bold ring-1 ring-emerald-300/30">
+            <span className="text-emerald-300/60">POS</span>
+            <span className="text-red-400">X {telemetry.pose.x.toFixed(2)}</span>
+            <span className="text-emerald-400">Y {telemetry.pose.y.toFixed(2)}</span>
+            <span className="text-sky-400">Z {telemetry.pose.z.toFixed(2)}</span>
+            <span className="text-emerald-300/50">m</span>
+          </div>
+          <div
+            className={`flex items-center gap-1.5 rounded px-2.5 py-0.5 text-[10px] font-bold ring-1 ${
+              homeNav.isOverPad
+                ? "bg-emerald-950/85 text-emerald-300 ring-emerald-300/50"
+                : "bg-black/80 text-amber-300 ring-amber-400/40"
+            }`}
+          >
+            <span>◆ HOME</span>
+            <span>{homeNav.isOverPad ? "ON PAD" : `${homeNav.distanceM.toFixed(1)}m`}</span>
+            {!homeNav.isOverPad && (
+              <span className="text-amber-300/70">
+                {String(Math.round(homeNav.bearingDeg)).padStart(3, "0")}°
+              </span>
+            )}
+          </div>
         </div>
       )}
 
