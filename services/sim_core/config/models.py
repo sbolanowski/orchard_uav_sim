@@ -215,6 +215,26 @@ class TransportConfig:
 
 
 @dataclass(frozen=True)
+class LandingQualityConfig:
+    """Touchdown detection and landing impact classification thresholds."""
+
+    airborne_altitude_m: float = 0.35
+    touchdown_altitude_m: float = 0.19
+    soft_landing_max_vz_mps: float = 0.65
+
+    def __post_init__(self) -> None:
+        """Validate landing altitude hysteresis and impact threshold."""
+        if self.touchdown_altitude_m <= 0.0:
+            raise ConfigurationError("landing.touchdown_altitude_m must be positive.")
+        if self.airborne_altitude_m <= self.touchdown_altitude_m:
+            raise ConfigurationError(
+                "landing.airborne_altitude_m must exceed landing.touchdown_altitude_m."
+            )
+        if self.soft_landing_max_vz_mps <= 0.0:
+            raise ConfigurationError("landing.soft_landing_max_vz_mps must be positive.")
+
+
+@dataclass(frozen=True)
 class SimulationConfig:
     """Root configuration parsed from `configs/constants/simulation.yaml`."""
 
@@ -224,6 +244,7 @@ class SimulationConfig:
     teleop: TeleopConfig
     geofence: GeofenceConfig
     transport: TransportConfig
+    landing: LandingQualityConfig = LandingQualityConfig()
 
 
 @dataclass(frozen=True)

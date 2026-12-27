@@ -7,6 +7,7 @@ import time
 from datetime import UTC, datetime
 
 from sim_core.application.battery_sensor import BatterySensorModel
+from sim_core.application.landing_monitor import LandingQualityMonitor
 from sim_core.application.teleop_safety import TeleopSafetyController
 from sim_core.config.constants import MILLISECONDS_PER_SECOND
 from sim_core.config.models import AppConfig
@@ -16,6 +17,7 @@ from sim_core.domain.entities import (
     CameraFrame,
     EpisodeMetadata,
     EpisodeSummary,
+    LandingQuality,
     TelemetrySnapshot,
 )
 from sim_core.domain.enums import CameraId, EventType
@@ -79,6 +81,10 @@ class SimulationRuntime:
             battery_config=config.sensors.battery,
             teleop_config=config.simulation.teleop,
             autonomy_budget_s=config.simulation.timing.autonomy_budget_s,
+        )
+        self._landing_monitor = LandingQualityMonitor(
+            landing_config=config.simulation.landing,
+            pad_config=config.world.landing_pad,
         )
 
         self._control_lock = threading.Lock()
@@ -152,6 +158,7 @@ class SimulationRuntime:
             safety=safety,
             aruco_detections=self._latest_aruco,
             battery=bat_sample,
+            last_landing=self._landing_monitor.last_landing,
         )
         with self._mailbox_lock:
             self._latest_telemetry = snapshot
@@ -327,6 +334,10 @@ class SimulationRuntime:
             with self._control_lock:
                 self._motors_armed = False
 
+        landing_event = self._landing_monitor.update(next_state)
+        if landing_event is not None:
+            self._record_landing_event(landing_event)
+
         imu = self._physics.read_imu()
         rf = self._physics.read_rangefinder()
 
@@ -346,6 +357,7 @@ class SimulationRuntime:
             safety=safety,
             aruco_detections=self._latest_aruco,
             battery=bat_sample,
+            last_landing=self._landing_monitor.last_landing,
         )
 
         self._record_edge_events(snapshot)
@@ -440,6 +452,9 @@ class SimulationRuntime:
                     armed = False
                     with self._control_lock:
                         self._motors_armed = False
+                landing_event = self._landing_monitor.update(next_state)
+                if landing_event is not None:
+                    self._record_landing_event(landing_event)
                 next_step_wall += dt
 
             if now_mono - next_step_wall > dt * max_substeps:
@@ -481,6 +496,7 @@ class SimulationRuntime:
                     safety=safety_out,
                     aruco_detections=aruco_snapshot,
                     battery=bat_sample,
+                    last_landing=self._landing_monitor.last_landing,
                 )
                 self._record_edge_events(snapshot)
                 self._recorder.record_sample(snapshot)
@@ -529,6 +545,7 @@ class SimulationRuntime:
 
             self._physics.reset(seed)
             self._battery.reset()
+            self._landing_monitor.reset()
             self._telemetry_seq = 0
             self._camera_seq = 0
             self._prev_geofence_clamped = False
@@ -638,6 +655,33 @@ class SimulationRuntime:
             self._latest_aruco = detections
             self._latest_cameras = bundle
         return bundle
+
+    def _record_landing_event(self, quality: LandingQuality) -> None:
+        """Emit a structured SOFT_LANDING or HARD_LANDING audit event on touchdown."""
+        event_type = (
+            EventType.SOFT_LANDING
+            if quality.classification == EventType.SOFT_LANDING.value
+            else EventType.HARD_LANDING
+        )
+        pad_label = "on pad" if quality.on_pad else "off pad"
+        self._recorder.record_event(
+            AuditEvent(
+                sim_time_s=quality.sim_time_s,
+                wall_time_ms=_wall_time_ms(),
+                event_type=event_type,
+                message=(
+                    f"{quality.classification} ({pad_label}): "
+                    f"impact_vz={quality.impact_vz_mps:.2f} m/s, "
+                    f"error={quality.landing_error_cm:.1f} cm."
+                ),
+                payload={
+                    "classification": quality.classification,
+                    "impact_vz_mps": quality.impact_vz_mps,
+                    "landing_error_cm": quality.landing_error_cm,
+                    "on_pad": quality.on_pad,
+                },
+            )
+        )
 
     def _record_edge_events(self, snapshot: TelemetrySnapshot) -> None:
         """Record edge-triggered safety and ArUco lock audit events."""

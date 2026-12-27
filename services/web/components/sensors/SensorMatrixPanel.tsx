@@ -141,6 +141,36 @@ export function SensorMatrixPanel({
           </div>
         </div>
       </div>
+
+      {/* Latest Touchdown Quality Readout */}
+      {telemetry?.last_landing && (
+        <div className="flex items-center justify-between rounded-lg border border-emerald-300/20 bg-black px-2.5 py-1.5 text-[9px]">
+          <span
+            className={`rounded px-1.5 py-0.5 font-bold ${
+              telemetry.last_landing.classification === "SOFT_LANDING"
+                ? "bg-emerald-300/20 text-emerald-300"
+                : "bg-red-500/25 text-red-300"
+            }`}
+          >
+            {telemetry.last_landing.classification === "SOFT_LANDING" ? "SOFT LAND" : "HARD LAND"}
+          </span>
+          <span className="text-emerald-300/80">
+            vz {telemetry.last_landing.impact_vz_mps.toFixed(2)} m/s
+          </span>
+          <span className="text-sky-300">
+            err {telemetry.last_landing.landing_error_cm.toFixed(1)} cm
+          </span>
+          <span
+            className={
+              telemetry.last_landing.on_pad
+                ? "font-bold text-emerald-300"
+                : "font-bold text-amber-300"
+            }
+          >
+            {telemetry.last_landing.on_pad ? "ON PAD" : "OFF PAD"}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

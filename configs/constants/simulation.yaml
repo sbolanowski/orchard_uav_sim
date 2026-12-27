@@ -53,3 +53,8 @@ transport:
   ws_client_queue_size: 2
   jpeg_quality: 86
   max_replay_points_per_request: 10000
+
+landing:
+  airborne_altitude_m: 0.35
+  touchdown_altitude_m: 0.19
+  soft_landing_max_vz_mps: 0.65

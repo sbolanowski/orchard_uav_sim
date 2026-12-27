@@ -29,6 +29,7 @@ from sim_core.config.models import (
     GroundConfig,
     ImuSensorConfig,
     LandingPadConfig,
+    LandingQualityConfig,
     MissionPresetConfig,
     OrchardSpecConfig,
     RangefinderConfig,
@@ -127,6 +128,7 @@ def _parse_simulation_config(raw: dict[str, Any]) -> SimulationConfig:
     teleop_raw = _require_section(raw, "teleop", "simulation")
     geofence_raw = _require_section(raw, "geofence", "simulation")
     transport_raw = _require_section(raw, "transport", "simulation")
+    landing_raw = _require_section(raw, "landing", "simulation")
 
     return SimulationConfig(
         schema_version=str(_require_field(raw, "schema_version", "simulation")),
@@ -202,6 +204,17 @@ def _parse_simulation_config(raw: dict[str, Any]) -> SimulationConfig:
             jpeg_quality=int(_require_field(transport_raw, "jpeg_quality", "transport")),
             max_replay_points_per_request=int(
                 _require_field(transport_raw, "max_replay_points_per_request", "transport")
+            ),
+        ),
+        landing=LandingQualityConfig(
+            airborne_altitude_m=float(
+                _require_field(landing_raw, "airborne_altitude_m", "landing")
+            ),
+            touchdown_altitude_m=float(
+                _require_field(landing_raw, "touchdown_altitude_m", "landing")
+            ),
+            soft_landing_max_vz_mps=float(
+                _require_field(landing_raw, "soft_landing_max_vz_mps", "landing")
             ),
         ),
     )

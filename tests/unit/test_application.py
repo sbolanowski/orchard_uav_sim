@@ -10,6 +10,7 @@ import pytest
 
 from sim_core.application import (
     BatterySensorModel,
+    LandingQualityMonitor,
     ReplayService,
     SimulationRuntime,
     TeleopSafetyController,
@@ -410,6 +411,46 @@ def test_runtime_records_edge_triggered_collision_events() -> None:
     collision_events = [ev for ev in store.events if ev.event_type is EventType.COLLISION]
     assert len(collision_events) == 1
     assert collision_events[0].payload["obstacle_id"] == "tree_01"
+
+
+def test_landing_quality_monitor_classifies_soft_and_hard_touchdowns() -> None:
+    """LandingQualityMonitor ignores ground idle and classifies soft vs. hard landings."""
+    config = load_app_config()
+    monitor = LandingQualityMonitor(
+        landing_config=config.simulation.landing,
+        pad_config=config.world.landing_pad,
+    )
+
+    # No false trigger while sitting on pad before takeoff
+    assert monitor.update(_state_at(0.0, 0.0, 0.14, sim_time_s=0.1)) is None
+
+    # Climb above airborne threshold, then touch down gently on pad
+    assert monitor.update(_state_at(0.0, 0.0, 1.2, sim_time_s=1.0)) is None
+    soft_touchdown = DroneState(
+        sim_time_s=2.0,
+        pose=Pose3D(position=Vector3(0.12, -0.05, 0.15), orientation=EulerAngles(0.0, 0.0, 0.0)),
+        twist=Twist3D(linear=Vector3(0.0, 0.0, -0.32), angular=Vector3(0.0, 0.0, 0.0)),
+    )
+    soft = monitor.update(soft_touchdown)
+    assert soft is not None
+    assert soft.classification == EventType.SOFT_LANDING.value
+    assert soft.on_pad
+    assert soft.impact_vz_mps == pytest.approx(0.32, abs=1e-3)
+    assert soft.landing_error_cm == pytest.approx(math.hypot(0.12, -0.05) * 100.0, abs=0.1)
+
+    # Second flight with hard off-pad slam
+    assert monitor.update(_state_at(1.5, 0.0, 1.5, sim_time_s=3.0)) is None
+    hard_touchdown = DroneState(
+        sim_time_s=4.0,
+        pose=Pose3D(position=Vector3(1.5, 0.0, 0.15), orientation=EulerAngles(0.0, 0.0, 0.0)),
+        twist=Twist3D(linear=Vector3(0.0, 0.0, -1.45), angular=Vector3(0.0, 0.0, 0.0)),
+    )
+    hard = monitor.update(hard_touchdown)
+    assert hard is not None
+    assert hard.classification == EventType.HARD_LANDING.value
+    assert not hard.on_pad
+    assert hard.impact_vz_mps == pytest.approx(1.45, abs=1e-3)
+    assert hard.landing_error_cm == pytest.approx(150.0, abs=0.1)
 
 
 def test_application_layer_has_zero_framework_imports() -> None:

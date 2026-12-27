@@ -101,6 +101,10 @@ def _summary_to_dict(summary: EpisodeSummary) -> dict[str, object]:
         "max_altitude_m": summary.max_altitude_m,
         "estop_triggered": summary.estop_triggered,
         "aruco_frames_with_lock": summary.aruco_frames_with_lock,
+        "landing_classification": summary.landing_classification,
+        "landing_impact_vz_mps": summary.landing_impact_vz_mps,
+        "landing_error_cm": summary.landing_error_cm,
+        "landed_on_pad": summary.landed_on_pad,
     }
 
 
@@ -114,6 +118,10 @@ def _summary_from_dict(data: dict[str, object]) -> EpisodeSummary:
         config_hash=str(data["config_hash"]),
         created_at_utc=str(data["created_at_utc"]),
     )
+    raw_class = data.get("landing_classification")
+    raw_vz = data.get("landing_impact_vz_mps")
+    raw_err = data.get("landing_error_cm")
+    raw_on_pad = data.get("landed_on_pad")
     return EpisodeSummary(
         metadata=metadata,
         duration_s=float(str(data["duration_s"])),
@@ -122,6 +130,10 @@ def _summary_from_dict(data: dict[str, object]) -> EpisodeSummary:
         max_altitude_m=float(str(data["max_altitude_m"])),
         estop_triggered=bool(data["estop_triggered"]),
         aruco_frames_with_lock=int(str(data.get("aruco_frames_with_lock", 0))),
+        landing_classification=str(raw_class) if raw_class is not None else None,
+        landing_impact_vz_mps=float(str(raw_vz)) if raw_vz is not None else None,
+        landing_error_cm=float(str(raw_err)) if raw_err is not None else None,
+        landed_on_pad=bool(raw_on_pad) if raw_on_pad is not None else None,
     )
 
 
@@ -142,6 +154,10 @@ class ParquetEpisodeStore:
         self._max_altitude_m: float = 0.0
         self._estop_triggered: bool = False
         self._aruco_frames_with_lock: int = 0
+        self._landing_classification: str | None = None
+        self._landing_impact_vz_mps: float | None = None
+        self._landing_error_cm: float | None = None
+        self._landed_on_pad: bool | None = None
 
     @property
     def is_recording(self) -> bool:
@@ -161,6 +177,10 @@ class ParquetEpisodeStore:
         self._max_altitude_m = 0.0
         self._estop_triggered = False
         self._aruco_frames_with_lock = 0
+        self._landing_classification = None
+        self._landing_impact_vz_mps = None
+        self._landing_error_cm = None
+        self._landed_on_pad = None
 
     def record_sample(self, snapshot: TelemetrySnapshot) -> None:
         """Buffer a telemetry snapshot if recording is active."""
@@ -174,6 +194,11 @@ class ParquetEpisodeStore:
             self._estop_triggered = True
         if snapshot.aruco_detections:
             self._aruco_frames_with_lock += 1
+        if snapshot.last_landing is not None:
+            self._landing_classification = snapshot.last_landing.classification
+            self._landing_impact_vz_mps = snapshot.last_landing.impact_vz_mps
+            self._landing_error_cm = snapshot.last_landing.landing_error_cm
+            self._landed_on_pad = snapshot.last_landing.on_pad
 
     def record_event(self, event: AuditEvent) -> None:
         """Buffer a discrete audit event if recording is active."""
@@ -238,6 +263,10 @@ class ParquetEpisodeStore:
             max_altitude_m=round(self._max_altitude_m, 4),
             estop_triggered=self._estop_triggered,
             aruco_frames_with_lock=self._aruco_frames_with_lock,
+            landing_classification=self._landing_classification,
+            landing_impact_vz_mps=self._landing_impact_vz_mps,
+            landing_error_cm=self._landing_error_cm,
+            landed_on_pad=self._landed_on_pad,
         )
         summary_path = episode_dir / SUMMARY_FILENAME
         summary_path.write_text(

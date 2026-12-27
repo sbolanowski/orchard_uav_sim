@@ -164,6 +164,17 @@ def serialize_telemetry(snapshot: TelemetrySnapshot) -> dict[str, object]:
             "low_warning": snapshot.battery.low_warning,
             "critical": snapshot.battery.critical,
         },
+        "last_landing": (
+            {
+                "classification": snapshot.last_landing.classification,
+                "impact_vz_mps": snapshot.last_landing.impact_vz_mps,
+                "landing_error_cm": snapshot.last_landing.landing_error_cm,
+                "on_pad": snapshot.last_landing.on_pad,
+                "sim_time_s": snapshot.last_landing.sim_time_s,
+            }
+            if snapshot.last_landing is not None
+            else None
+        ),
         "aruco_markers": [
             {
                 "marker_id": det.marker_id,
@@ -221,6 +232,10 @@ def serialize_episode_summary(summary: EpisodeSummary) -> dict[str, object]:
         "max_altitude_m": summary.max_altitude_m,
         "estop_triggered": summary.estop_triggered,
         "aruco_frames_with_lock": summary.aruco_frames_with_lock,
+        "landing_classification": summary.landing_classification,
+        "landing_impact_vz_mps": summary.landing_impact_vz_mps,
+        "landing_error_cm": summary.landing_error_cm,
+        "landed_on_pad": summary.landed_on_pad,
     }
 
 

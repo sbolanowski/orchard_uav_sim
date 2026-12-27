@@ -145,6 +145,14 @@ export interface ArUcoMarkerSummary {
   corner_count: number;
 }
 
+export interface LandingQualityData {
+  classification: string;
+  impact_vz_mps: number;
+  landing_error_cm: number;
+  on_pad: boolean;
+  sim_time_s: number;
+}
+
 export interface TelemetryFrame {
   run_id: string;
   seq: number;
@@ -160,6 +168,7 @@ export interface TelemetryFrame {
   teleop_applied: TeleopCommandPayload;
   safety: SafetyFlags;
   battery: BatteryData;
+  last_landing: LandingQualityData | null;
   aruco_markers: ArUcoMarkerSummary[];
 }
 
@@ -192,6 +201,10 @@ export interface EpisodeSummary {
   max_altitude_m: number;
   estop_triggered: boolean;
   aruco_frames_with_lock: number;
+  landing_classification: string | null;
+  landing_impact_vz_mps: number | null;
+  landing_error_cm: number | null;
+  landed_on_pad: boolean | null;
 }
 
 export interface AuditEvent {
@@ -322,6 +335,7 @@ export function replayRowToTelemetryFrame(
       low_warning: (row.battery_soc_pct ?? 100) <= 20,
       critical: (row.battery_soc_pct ?? 100) <= 12,
     },
+    last_landing: null,
     aruco_markers: markerIds.map((id) => ({
       marker_id: id,
       center_px: [0, 0] as [number, number],

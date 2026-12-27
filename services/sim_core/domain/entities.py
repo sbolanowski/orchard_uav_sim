@@ -141,6 +141,30 @@ class CameraBundle:
 
 
 @dataclass(frozen=True)
+class LandingQuality:
+    """Touchdown quality evaluation captured when the UAV lands from airborne flight.
+
+    Attributes:
+        classification: `SOFT_LANDING` or `HARD_LANDING` based on vertical impact speed.
+        impact_vz_mps: Downward vertical speed magnitude at touchdown in m/s.
+        landing_error_cm: Horizontal radial offset from landing pad center in centimeters.
+        on_pad: True when radial offset is within `landing_tolerance_radius_m`.
+        sim_time_s: Simulation timestamp when touchdown occurred.
+    """
+
+    classification: str
+    impact_vz_mps: float
+    landing_error_cm: float
+    on_pad: bool
+    sim_time_s: float
+
+    def __post_init__(self) -> None:
+        """Validate non-negative impact speed and radial error."""
+        if self.impact_vz_mps < 0.0 or self.landing_error_cm < 0.0 or self.sim_time_s < 0.0:
+            raise DomainValidationError("LandingQuality metrics must be non-negative.")
+
+
+@dataclass(frozen=True)
 class TelemetrySnapshot:
     """Complete telemetry observation emitted on each telemetry tick.
 
@@ -183,6 +207,7 @@ class TelemetrySnapshot:
             critical=False,
         )
     )
+    last_landing: LandingQuality | None = None
 
 
 @dataclass(frozen=True)
@@ -246,3 +271,7 @@ class EpisodeSummary:
     max_altitude_m: float
     estop_triggered: bool
     aruco_frames_with_lock: int
+    landing_classification: str | None = None
+    landing_impact_vz_mps: float | None = None
+    landing_error_cm: float | None = None
+    landed_on_pad: bool | None = None

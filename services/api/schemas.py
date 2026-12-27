@@ -119,6 +119,16 @@ class ArUcoMarkerSchema(BaseModel):
     corner_count: int
 
 
+class LandingQualitySchema(BaseModel):
+    """Latest touchdown quality evaluation metrics."""
+
+    classification: str
+    impact_vz_mps: float
+    landing_error_cm: float
+    on_pad: bool
+    sim_time_s: float
+
+
 class TelemetryFrameSchema(BaseModel):
     """Telemetry WebSocket payload schema."""
 
@@ -136,6 +146,7 @@ class TelemetryFrameSchema(BaseModel):
     teleop_applied: TeleopRequest
     safety: SafetySchema
     battery: BatterySchema
+    last_landing: LandingQualitySchema | None = None
     aruco_markers: list[ArUcoMarkerSchema]
 
 
@@ -174,6 +185,10 @@ class EpisodeSummarySchema(BaseModel):
     max_altitude_m: float
     estop_triggered: bool
     aruco_frames_with_lock: int
+    landing_classification: str | None = None
+    landing_impact_vz_mps: float | None = None
+    landing_error_cm: float | None = None
+    landed_on_pad: bool | None = None
 
 
 class AuditEventSchema(BaseModel):

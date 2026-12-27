@@ -11,6 +11,7 @@ from sim_core.domain.entities import (
     EpisodeMetadata,
     EpisodeSummary,
     ImuSample,
+    LandingQuality,
     RangefinderSample,
     TelemetrySnapshot,
 )
@@ -57,6 +58,7 @@ __all__ = [
     "EventType",
     "FlightMode",
     "ImuSample",
+    "LandingQuality",
     "PhysicsEnginePort",
     "Pose3D",
     "RangefinderSample",
